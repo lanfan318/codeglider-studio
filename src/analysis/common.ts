@@ -169,21 +169,20 @@ export function findDuplicates(facts: CodeFacts, tokens: Token[], keywords: Read
   }
   const lines = [...byLine.keys()].sort((a, b) => a - b);
   const norm = lines.map((l) => byLine.get(l)!);
+  const joined = norm.map((row) => row.join(' '));
   const W = 4;
   const seen = new Map<number, number>();
   let skipUntil = -1;
   for (let s = 0; s + W <= lines.length; s++) {
     let tokenCount = 0;
     let ok = true;
-    const parts: string[] = [];
     for (let k = 0; k < W; k++) {
-      const row = norm[s + k]!;
-      if (row.length < 3) ok = false;
-      tokenCount += row.length;
-      parts.push(row.join(' '));
+      const len = norm[s + k]!.length;
+      if (len < 3) ok = false;
+      tokenCount += len;
     }
     if (!ok || tokenCount < 20) continue;
-    const h = fnv1a(parts.join('\n'));
+    const h = fnv1a(`${joined[s]}\n${joined[s + 1]}\n${joined[s + 2]}\n${joined[s + 3]}`);
     const prev = seen.get(h);
     if (prev === undefined) {
       seen.set(h, s);

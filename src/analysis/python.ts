@@ -29,6 +29,7 @@ const MATH_FNS: ReadonlySet<string> = new Set([
   'sqrt', 'sin', 'cos', 'tan', 'log', 'exp', 'factorial', 'gcd', 'comb', 'perm', 'hypot', 'pi', 'floor', 'ceil',
 ]);
 const HOF: ReadonlySet<string> = new Set(['map', 'filter', 'reduce', 'partial']);
+const ASSIGN_LIKE: ReadonlySet<string> = new Set(['=', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<', '>']);
 const LOG_WORDS = /^(print|logging|logger|log|warn|warning|warnings)$/i;
 
 interface LLine {
@@ -150,7 +151,8 @@ export function analyzePython(src: string, directiveLines: ReadonlySet<number>):
   let maxNestingLine = 1;
 
   const closeChains = (indent: number): void => {
-    for (const [ind, ch] of [...chains]) {
+    if (chains.size === 0) return;
+    for (const [ind, ch] of chains) {
       if (ind >= indent) {
         if (ch.arms >= 5) facts.branchChains.push(ch);
         chains.delete(ind);
@@ -390,7 +392,7 @@ export function analyzePython(src: string, directiveLines: ReadonlySet<number>):
       const next = toks[k + 1]!;
       if (t.kind !== 'op' || prev.line !== t.line || next.line !== t.line) continue;
       const binary = prev.kind === 'ident' || prev.kind === 'number' || prev.kind === 'string' || prev.text === ')' || prev.text === ']';
-      const assignLike = ['=', '==', '!=', '<=', '>=', '+=', '-=', '*=', '/=', '<', '>'].includes(t.text);
+      const assignLike = ASSIGN_LIKE.has(t.text);
       const arith = (t.text === '+' || t.text === '-') && binary;
       let bad = false;
       if ((assignLike && !(t.text === '=' && t.depth > first.depth)) || arith) {
@@ -565,7 +567,13 @@ export function analyzePython(src: string, directiveLines: ReadonlySet<number>):
       const nameTok = toks[kwIdx + 1];
       const name = nameTok?.text ?? '?';
       const isAsync = kwIdx === 1;
-      const parentFrame = [...stack].reverse().find((f) => f.kind === 'def' || f.kind === 'class');
+      let parentFrame: Frame | undefined;
+      for (let k = stack.length - 1; k >= 0; k--) {
+        if (stack[k]!.kind === 'def' || stack[k]!.kind === 'class') {
+          parentFrame = stack[k];
+          break;
+        }
+      }
       const parentKind: FnB['parentKind'] = !parentFrame ? 'module' : parentFrame.kind === 'class' ? 'class' : 'function';
       const fact: FunctionFact = {
         id: `fn:${name}@${L.line}`,

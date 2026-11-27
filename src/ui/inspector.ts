@@ -2,6 +2,8 @@
 // read-only live grade seal, IDE-style syntax editor with line-number gutter & error dots,
 // live-updating Fix Guide tray, Wide Edit toggle, and 6-module DNA chip strip.
 import { t } from '../i18n/index';
+import { MISSIONS, type MissionDef, type MissionEvaluation } from '../missions/index';
+import type { ProgressState } from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
 import { highlight } from '../scene/materials/syntax';
 import { diagnoseFlight, explainModule, type Language, type OrigamiChimeraSpec } from '../spec/index';
@@ -48,9 +50,19 @@ export interface InspectorEvents {
   onWideToggle?(wide: boolean): void;
   /** Quick launch requested from the Fix Guide tray once code is clean. */
   onQuickLaunch?(): void;
+  /** Open Lab quick import button clicked. */
+  onOpenImport?(): void;
+  /** Academy stage button clicked. */
+  onSelectMission?(step: number): void;
+  /** Academy reset starter code clicked. */
+  onResetMission?(): void;
+  /** Teacher unlock-all stages toggled. */
+  onToggleUnlockAll?(): void;
 }
 
 export class Inspector {
+  private readonly labBar: HTMLElement;
+  private readonly academyBar: HTMLElement;
   private readonly sampleSelect: HTMLSelectElement;
   private readonly wideBtn: HTMLButtonElement;
   private readonly seal: HTMLElement;
@@ -78,12 +90,19 @@ export class Inspector {
   private fileTitle = '';
   private fixOpen = false;
   private wide = false;
+  private route: 'lab' | 'academy' = 'lab';
+  private activeMission: MissionDef | null = null;
+  private activeMissionEval: MissionEvaluation | null = null;
+  private progress: ProgressState | null = null;
+  private hintOpen = false;
 
   constructor(
     root: HTMLElement,
     private readonly ev: InspectorEvents,
   ) {
     const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
+    this.labBar = q('#lab-bar');
+    this.academyBar = q('#academy-bar');
     this.sampleSelect = q<HTMLSelectElement>('#sample-select');
     this.wideBtn = q<HTMLButtonElement>('#wide-toggle');
     this.seal = q('#seal');
@@ -111,6 +130,19 @@ export class Inspector {
     });
 
     this.wideBtn.addEventListener('click', () => this.setWide(!this.wide));
+    q('#lab-import-btn').addEventListener('click', () => this.ev.onOpenImport?.());
+
+    this.academyBar.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+      if (!b || b.disabled) return;
+      if (b.dataset.mstep) this.ev.onSelectMission?.(Number(b.dataset.mstep));
+      else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
+      else if (b.dataset.act === 'm-hint') {
+        this.hintOpen = !this.hintOpen;
+        this.renderAcademyBar();
+      } else if (b.dataset.act === 'm-wide') this.setWide(!this.wide);
+      else if (b.dataset.act === 'm-unlock') this.ev.onToggleUnlockAll?.();
+    });
 
     this.gutter.addEventListener('click', (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>('[data-ln]');
@@ -246,6 +278,63 @@ export class Inspector {
     this.wideBtn.classList.toggle('on', this.wide);
     this.wideBtn.innerHTML = this.wide ? `⤡ <span>${esc(t('ui.wide.compact'))}</span>` : `⤢ <span>${esc(t('ui.wide.expand'))}</span>`;
     this.wideBtn.title = t('ui.wide.title');
+    if (this.route === 'academy') this.renderAcademyBar();
+  }
+
+  /** Switches Inspector chrome between Open Lab (samples + import) and Flight Academy (6-stage campaign). */
+  setRouteState(route: 'lab' | 'academy', mission: MissionDef | null, evalRes: MissionEvaluation | null, progress: ProgressState): void {
+    if (mission?.id !== this.activeMission?.id) this.hintOpen = false;
+    this.route = route;
+    this.activeMission = mission;
+    this.activeMissionEval = evalRes;
+    this.progress = progress;
+    this.labBar.hidden = route !== 'lab';
+    this.academyBar.hidden = route !== 'academy';
+    if (route === 'academy') this.renderAcademyBar();
+  }
+
+  private renderAcademyBar(): void {
+    if (this.route !== 'academy' || !this.activeMission || !this.progress) return;
+    const m = this.activeMission;
+    const ev = this.activeMissionEval;
+    const prog = this.progress;
+    const stepsHtml = MISSIONS.map((st) => {
+      const stars = prog.missionStars[st.id] ?? 0;
+      const unlocked = st.step === 1 || prog.teacherUnlockAll || (prog.missionStars[MISSIONS[st.step - 2]!.id] ?? 0) >= 1;
+      const isCur = st.id === m.id;
+      const mark = !unlocked ? '🔒' : stars > 0 ? '★'.repeat(stars) : '';
+      return `<button type="button" class="ac-step${isCur ? ' active' : ''}${stars > 0 ? ' cleared' : ''}" data-mstep="${st.step}"${unlocked ? '' : ' disabled'} title="${esc(t(st.titleKey))}">
+        <b>${st.step}</b>${mark ? `<small>${mark}</small>` : ''}
+      </button>`;
+    }).join('');
+
+    const checksHtml = ev
+      ? ev.checks
+          .map((c) => `<li class="${c.passed ? 'ok' : ''}"><span class="ac-chk">${c.passed ? '✓' : '○'}</span><span>${fmtTip(t(c.labelKey))}</span></li>`)
+          .join('')
+      : '';
+    const hintHtml = this.hintOpen ? `<div class="ac-hint">💡 ${fmtTip(t(m.hintKey))}</div>` : '';
+    const wideLabel = this.wide ? `⤡ ${esc(t('ui.wide.compact'))}` : `⤢ ${esc(t('ui.wide.expand'))}`;
+    const unlockLabel = prog.teacherUnlockAll ? '🔓' : '🔒';
+
+    this.academyBar.innerHTML = `
+      <div class="ac-top">
+        <div class="ac-steps">${stepsHtml}</div>
+        <button type="button" class="ac-tool${prog.teacherUnlockAll ? ' on' : ''}" data-act="m-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">${unlockLabel}</button>
+        <button type="button" class="ac-tool${this.wide ? ' on' : ''}" data-act="m-wide" title="${esc(t('ui.wide.title'))}">${wideLabel}</button>
+      </div>
+      <div class="ac-brief">
+        <div class="ac-brief-head">
+          <b>${esc(t('mission.ui.stageTag', { n: m.step }))} · ${esc(t(m.titleKey))}</b>
+          <span class="ac-actions">
+            <button type="button" class="ac-mini${this.hintOpen ? ' on' : ''}" data-act="m-hint">💡 ${esc(t('mission.ui.hint'))}</button>
+            <button type="button" class="ac-mini" data-act="m-reset">↺ ${esc(t('mission.ui.reset'))}</button>
+          </span>
+        </div>
+        <p class="ac-story">${esc(t(m.storyKey))}</p>
+        <ul class="ac-checks">${checksHtml}</ul>
+        ${hintHtml}
+      </div>`;
   }
 
   // ------------------------------------------------------------------ rendering
@@ -276,6 +365,7 @@ export class Inspector {
     this.renderSamples();
     this.syncWideButton();
     this.renderChips();
+    if (this.route === 'academy') this.renderAcademyBar();
     if (this.spec) this.setSpec(this.spec, this.fileTitle);
   }
 

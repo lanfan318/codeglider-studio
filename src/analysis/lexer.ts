@@ -18,6 +18,17 @@ const OPS: readonly string[] = [
   '&=', '|=', '^=', '->', ':=', '++', '--', '<<', '>>',
 ];
 
+const OPS_BY_FIRST = new Map<number, string[]>();
+for (const op of OPS) {
+  const k = op.charCodeAt(0);
+  let bucket = OPS_BY_FIRST.get(k);
+  if (!bucket) {
+    bucket = [];
+    OPS_BY_FIRST.set(k, bucket);
+  }
+  bucket.push(op);
+}
+
 const JS_REGEX_PREFIX_WORDS = new Set([
   'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await',
 ]);
@@ -305,13 +316,16 @@ export function lex(src: string, lang: Language): LexResult {
       continue;
     }
 
-    // Multi-char operators
+    // Multi-char operators (indexed by first charCode for O(1) punctuation fast-path)
     let matched = '';
-    for (const op of OPS) {
-      if (src.startsWith(op, i)) {
-        if (!py && op === '//') continue;
-        matched = op;
-        break;
+    const candidates = OPS_BY_FIRST.get(c);
+    if (candidates) {
+      for (const op of candidates) {
+        if (src.startsWith(op, i)) {
+          if (!py && op === '//') continue;
+          matched = op;
+          break;
+        }
       }
     }
     const text = matched || ch;

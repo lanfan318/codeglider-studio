@@ -3,6 +3,15 @@
 import { t } from '../i18n/index';
 import { importFromGithub, importLocalFile, ImportError, type ImportedFile } from '../import/github';
 import { SNAPSHOTS } from '../import/snapshots';
+import { MISSIONS } from '../missions/index';
+import {
+  ACHIEVEMENTS,
+  ALL_COLLECTIBLES,
+  progressPointsOf,
+  rankOf,
+  totalStarsOf,
+  type ProgressState,
+} from '../progression/index';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -317,5 +326,118 @@ export class GuideDrawer extends Overlay {
       <p class="g-note">${esc(t('guide.j.honesty'))}</p>
       <h3>${esc(t('guide.j.kiro'))}</h3><ul class="g-list">${kiro}</ul>
       <h3>${esc(t('guide.j.try'))}</h3><ol class="g-list">${tryIt}</ol>${this.keys()}`;
+  }
+}
+
+// ------------------------------------------------------------------ hangar & pilot passport
+
+export class HangarModal extends Overlay {
+  constructor(
+    private readonly getState: () => ProgressState,
+    private readonly onReset: () => void,
+    private readonly onJumpMission: (step: number) => void,
+  ) {
+    super('hangar-modal');
+    this.panel.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+      if (!b) return;
+      if (b.dataset.act === 'close') this.close();
+      else if (b.dataset.act === 'reset-progress') {
+        this.onReset();
+        this.render();
+      } else if (b.dataset.missionStep) {
+        const step = Number(b.dataset.missionStep);
+        this.close();
+        this.onJumpMission(step);
+      }
+    });
+  }
+
+  protected render(): void {
+    const st = this.getState();
+    const rank = rankOf(st);
+    const pts = progressPointsOf(st);
+    const nextPts = rank.nextPoints;
+    const pct = nextPts ? Math.min(100, Math.round(((pts - rank.minPoints) / Math.max(1, nextPts - rank.minPoints)) * 100)) : 100;
+    const owned = new Set(st.parts);
+    const starsTotal = totalStarsOf(st);
+    const maxStars = MISSIONS.length * 3;
+
+    const groups: { cat: (typeof ALL_COLLECTIBLES)[number]['category']; labelKey: string }[] = [
+      { cat: 'nose', labelKey: 'module.nose.name' },
+      { cat: 'wings', labelKey: 'module.wings.name' },
+      { cat: 'tail', labelKey: 'module.tail.name' },
+      { cat: 'paper', labelKey: 'module.paper.name' },
+      { cat: 'aeroFx', labelKey: 'module.aeroFx.name' },
+      { cat: 'gear', labelKey: 'hangar.group.gear' },
+    ];
+
+    const groupsHtml = groups
+      .map((g) => {
+        const items = ALL_COLLECTIBLES.filter((c) => c.category === g.cat);
+        const unlockedInGroup = items.filter((c) => owned.has(c.id)).length;
+        const cards = items
+          .map((c) => {
+            const on = owned.has(c.id);
+            return `<div class="hg-item${on ? ' on' : ''}" title="${esc(t(c.unlockKey))}">
+              <span class="hg-badge">${on ? '✓' : '🔒'}</span>
+              <b>${esc(t(c.nameKey))}</b>
+              <small>${esc(t(c.unlockKey))}</small>
+            </div>`;
+          })
+          .join('');
+        return `<div class="hg-group">
+          <div class="hg-group-head"><span>${esc(t(g.labelKey))}</span><small>${unlockedInGroup}/${items.length}</small></div>
+          <div class="hg-grid">${cards}</div>
+        </div>`;
+      })
+      .join('');
+
+    const achSet = new Set(st.achievements);
+    const achHtml = ACHIEVEMENTS.map((a) => {
+      const on = achSet.has(a.id);
+      return `<div class="hg-ach${on ? ' on' : ''}">
+        <span class="hg-ach-icon">${on ? a.icon : '🔒'}</span>
+        <div><b>${esc(t(a.titleKey))}</b><small>${esc(t(a.descKey))}</small></div>
+      </div>`;
+    }).join('');
+
+    const stagesHtml = MISSIONS.map((m) => {
+      const s = st.missionStars[m.id] ?? 0;
+      const prevCleared = m.step === 1 || st.teacherUnlockAll || (st.missionStars[MISSIONS[m.step - 2]!.id] ?? 0) >= 1;
+      const starStr = [1, 2, 3].map((k) => (k <= s ? '★' : '☆')).join('');
+      return `<button type="button" class="hg-stage${s > 0 ? ' cleared' : ''}" data-mission-step="${m.step}"${prevCleared ? '' : ' disabled'}>
+        <span class="hg-stage-num">#${m.step}</span>
+        <b>${esc(t(m.titleKey))}</b>
+        <span class="hg-stage-stars">${prevCleared ? starStr : '🔒'}</span>
+      </button>`;
+    }).join('');
+
+    this.panel.innerHTML = `${this.head('hangar.title')}
+      <div class="hg-hero">
+        <div class="hg-rank">
+          <span class="hg-rank-icon">${rank.icon}</span>
+          <div class="hg-rank-meta">
+            <small>${esc(t('hangar.rank.label'))}</small>
+            <b>${esc(t(rank.titleKey))}</b>
+            <div class="hg-bar"><i style="width:${pct}%"></i></div>
+          </div>
+        </div>
+        <div class="hg-stats">
+          <div><small>${esc(t('hangar.stat.parts'))}</small><b>${st.parts.length}/${ALL_COLLECTIBLES.length}</b></div>
+          <div><small>${esc(t('hangar.stat.stars'))}</small><b>★ ${starsTotal}/${maxStars}</b></div>
+          <div><small>${esc(t('hangar.stat.best'))}</small><b>${st.bestDistanceM.toFixed(0)} m</b></div>
+        </div>
+      </div>
+      <div class="ov-sub">${esc(t('hangar.sec.academy'))}</div>
+      <div class="hg-stages">${stagesHtml}</div>
+      <div class="ov-sub">${esc(t('hangar.sec.parts'))}</div>
+      <div class="hg-groups">${groupsHtml}</div>
+      <div class="ov-sub">${esc(t('hangar.sec.achievements'))} (${st.achievements.length}/${ACHIEVEMENTS.length})</div>
+      <div class="hg-achs">${achHtml}</div>
+      <div class="ov-actions">
+        <small>${esc(t('hangar.footer'))}</small>
+        <button type="button" class="ov-btn" data-act="reset-progress">↺ ${esc(t('hangar.reset'))}</button>
+      </div>`;
   }
 }

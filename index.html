@@ -12,10 +12,15 @@
 
     <div class="brand">
       <header class="wordmark">CodeGlider<span data-i18n="ui.studio">studio</span></header>
+      <div id="route-toggle" class="route-pill" role="tablist" aria-label="Experience route">
+        <button type="button" role="tab" class="route-tab on" data-route="lab" data-i18n="route.lab.tab" data-i18n-title="route.lab.tip">🔬 Open Lab</button>
+        <button type="button" role="tab" class="route-tab" data-route="academy" data-i18n="route.academy.tab" data-i18n-title="route.academy.tip">🎯 Academy</button>
+      </div>
       <button id="lang-toggle" class="pill lang-pill" type="button" data-i18n-title="ui.lang.title" title="Switch language (L)"><b data-l="en">EN</b><i>/</i><b data-l="zh">中</b></button>
     </div>
 
     <nav class="pills" aria-label="View controls">
+      <button id="hangar-btn" class="pill hangar-pill" type="button" data-i18n-title="hangar.btn.title" title="Hangar Codex &amp; Pilot Rank"><span data-k="rank-icon">📄</span> <b data-k="parts-count">0/23</b></button>
       <button id="theme-toggle" class="pill" type="button" data-i18n-title="ui.theme.title" title="Switch theme (B)">🎃 Atelier</button>
       <button id="explode-toggle" class="pill" type="button" data-i18n="ui.explode" data-i18n-title="ui.explode.title" title="Exploded blueprint view (E)">Explode (E)</button>
       <button id="code-toggle" class="pill" type="button" data-i18n-title="ui.code.title" title="Show or hide the code card">Hide Code</button>
@@ -26,13 +31,15 @@
     </nav>
 
     <aside id="inspector" class="card" aria-label="Code inspector">
-      <div class="card-bar">
+      <div id="lab-bar" class="card-bar">
         <label class="sample-wrap" for="sample-select">
           <span class="sample-tag" data-i18n="ui.samples.label">📂 Sample</span>
           <select id="sample-select" class="sample-select"></select>
         </label>
+        <button id="lab-import-btn" class="wide-btn import-quick" type="button" data-i18n-title="ui.github.title">🐙 <span data-i18n="route.lab.import">Import</span></button>
         <button id="wide-toggle" class="wide-btn" type="button" data-i18n-title="ui.wide.title" title="Expand editor for comfortable coding">⤢ <span data-i18n="ui.wide.expand">Wide</span></button>
       </div>
+      <div id="academy-bar" class="academy-box" hidden></div>
       <div class="card-head">
         <div id="seal" class="seal" data-grade="S">S</div>
         <div class="meta">
@@ -84,12 +91,15 @@
           <div data-k="r-ghost-wrap"><small data-i18n="ui.result.ghost">Ghost Δ</small><b data-k="r-ghost">+0 m</b></div>
         </div>
         <div class="result-actions">
+          <button id="result-next" class="tm-btn on" type="button" data-i18n="mission.ui.nextStage" hidden>⏭ Next Stage →</button>
           <button id="result-back" class="tm-btn" type="button" data-i18n="ui.result.back">↩ Back to Workbench</button>
           <button id="result-replay" class="tm-btn on" type="button" data-i18n="ui.result.replay">⟲ Replay</button>
         </div>
       </div>
+      <div class="result-mission" data-k="r-mission" hidden></div>
       <div class="result-diag" data-k="r-diag" hidden></div>
     </div>
+    <div id="unlock-banner" class="unlock-banner" role="status" hidden></div>
     <button id="code-tab" class="code-tab" type="button" data-i18n="ui.codeTab" data-i18n-title="ui.codeTab.title" title="Back to the workbench and code (Esc)">‹ Code</button>
 
     <div id="fallback" class="fallback" hidden><span data-i18n="ui.fallback">WebGL is unavailable. The DNA engine still runs; the 3D workbench needs a WebGL2 browser.</span></div>

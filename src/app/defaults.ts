@@ -7,6 +7,7 @@ import { getPreset } from '../presets/index';
 
 export type AppMode = 'judge' | 'classroom';
 export type ThemeChoice = 'atelier' | 'monument';
+export type AppRoute = 'lab' | 'academy';
 
 export interface AppDefaults {
   mode: AppMode;
@@ -51,4 +52,14 @@ export function resolveDefaults(p: ParamSource, classroomDefault: boolean): AppD
     theme: parseThemeChoice(p.get('theme')) ?? d.theme,
     preset: resolvePresetId(p.get('preset') ?? p.get('sample')) ?? d.preset,
   };
+}
+
+/** Resolves the active gameplay route (`lab` = Open Lab / Competition Import; `academy` = 6-stage Classroom Campaign). */
+export function resolveRoute(p: ParamSource, mode: AppMode): { route: AppRoute; missionStep: number } {
+  const mRaw = p.get('mission') ?? p.get('stage');
+  const stepNum = mRaw && /^[1-6]$/.test(mRaw.trim()) ? Number(mRaw.trim()) : 1;
+  const rRaw = p.get('route')?.toLowerCase();
+  if (rRaw === 'academy' || rRaw === 'campaign' || mRaw) return { route: 'academy', missionStep: stepNum };
+  if (rRaw === 'lab' || rRaw === 'open' || p.get('preset') || p.get('sample')) return { route: 'lab', missionStep: stepNum };
+  return { route: mode === 'classroom' ? 'academy' : 'lab', missionStep: stepNum };
 }

@@ -1,6 +1,7 @@
 // Floating HUD: telemetry pill, explode-view callout badges (with leader lines) and the hover tag.
 import { t } from '../i18n/index';
 import type { DnaModule, ModuleLabel } from '../scene/assembler';
+import type { MissionEvaluation } from '../missions/index';
 import type { FlightDiagnosis, OrigamiChimeraSpec } from '../spec/index';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -102,7 +103,17 @@ export class Hud {
     bars.forEach((b, i) => (b.style.transform = `scaleY(${(0.18 + 0.82 * Math.min(1, energy[i] ?? 0)).toFixed(3)})`));
   }
 
-  showResult(r: { grade: string; distanceM: number; gatesPassed: number; crashed: boolean; ghostDelta: number | null; diagnosis?: FlightDiagnosis } | null): void {
+  showResult(
+    r: {
+      grade: string;
+      distanceM: number;
+      gatesPassed: number;
+      crashed: boolean;
+      ghostDelta: number | null;
+      diagnosis?: FlightDiagnosis;
+      mission?: { step: number; titleKey: string; eval: MissionEvaluation; hasNext: boolean };
+    } | null,
+  ): void {
     const box = document.getElementById('result');
     if (!box) return;
     if (!r || this.mode !== 'landed') {
@@ -123,6 +134,47 @@ export class Hud {
     box.dataset.grade = r.grade;
     box.classList.toggle('better', (r.ghostDelta ?? 0) > 0);
     box.classList.toggle('crashed', r.crashed);
+
+    const nextBtn = document.getElementById('result-next') as HTMLButtonElement | null;
+    const replayBtn = document.getElementById('result-replay') as HTMLButtonElement | null;
+    const missionEl = box.querySelector<HTMLElement>('[data-k="r-mission"]');
+    if (missionEl) {
+      const m = r.mission;
+      if (!m) {
+        missionEl.hidden = true;
+        if (nextBtn) nextBtn.hidden = true;
+        if (replayBtn) replayBtn.classList.add('on');
+      } else {
+        const ev = m.eval;
+        const canNext = ev.stars >= 1 && m.hasNext;
+        if (nextBtn) nextBtn.hidden = !canNext;
+        if (replayBtn) replayBtn.classList.toggle('on', !canNext);
+        if (!ev.contractPassed) {
+          missionEl.innerHTML = `<div class="ms-verdict fail">
+            <b>⚠️ ${esc(t('mission.ui.contractBlocked'))}</b>
+            <p>${esc(t(ev.contractReasonKey))}</p>
+          </div>`;
+        } else {
+          const starsHtml = [1, 2, 3]
+            .map((k) => `<span class="ms-star${k <= ev.stars ? ' lit' : ''}">${k <= ev.stars ? '★' : '☆'}</span>`)
+            .join('');
+          const status =
+            ev.stars === 3
+              ? t('mission.ui.clear3', { step: m.step })
+              : ev.stars >= 1
+                ? t('mission.ui.clear', { step: m.step, stars: ev.stars })
+                : t('mission.ui.notYet', { step: m.step });
+          const goals = ev.starTargetsKey
+            .map((k, idx) => `<li class="${idx + 1 <= ev.stars ? 'done' : ''}"><span>${'★'.repeat(idx + 1)}</span> ${fmtTip(t(k))}</li>`)
+            .join('');
+          missionEl.innerHTML = `<div class="ms-verdict${ev.stars >= 1 ? ' clear' : ''}">
+            <div class="ms-verdict-head"><div class="ms-stars">${starsHtml}</div><b>${esc(status)}</b></div>
+            <ul class="ms-goals">${goals}</ul>
+          </div>`;
+        }
+        missionEl.hidden = false;
+      }
+    }
 
     const diagEl = box.querySelector<HTMLElement>('[data-k="r-diag"]');
     if (diagEl) {

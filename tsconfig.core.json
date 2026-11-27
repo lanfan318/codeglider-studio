@@ -5,5 +5,5 @@
     "lib": ["ES2022"],
     "types": []
   },
-  "include": ["src/analysis", "src/spec", "src/presets", "src/sim", "src/scene/geometry", "src/scene/materials/syntax.ts", "src/export", "src/i18n/dict.ts", "src/app/defaults.ts"]
+  "include": ["src/analysis", "src/spec", "src/presets", "src/sim", "src/missions", "src/progression", "src/scene/geometry", "src/scene/materials/syntax.ts", "src/export", "src/i18n/dict.ts", "src/app/defaults.ts"]
 }

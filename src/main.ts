@@ -6,12 +6,22 @@
 // 中文 + Monument + Ladder 1. Explicit URL parameters win.
 import './styles.css';
 import { Vector2, Vector3 } from 'three';
-import { resolveDefaults, resolvePresetId } from './app/defaults';
+import { resolveDefaults, resolvePresetId, resolveRoute, type AppRoute } from './app/defaults';
 import { FlightSynth } from './audio/flightSynth';
 import { buildFoldSvg } from './export/foldSvg';
 import { getLang, onLangChange, setLang, t, translate, type Lang } from './i18n/index';
 import type { ImportedFile } from './import/github';
+import { getMission, MISSIONS, type MissionDef } from './missions/index';
 import { getPreset, PRESETS } from './presets/index';
+import {
+  ALL_COLLECTIBLES,
+  emptyProgress,
+  parseProgress,
+  rankOf,
+  recordEvent,
+  type ProgressDelta,
+  type ProgressState,
+} from './progression/index';
 import { Assembler, type DnaModule } from './scene/assembler';
 import { FlightCourse, poseObject, type GhostInfo } from './scene/flightCourse';
 import { validateGeometry, buildGlider } from './scene/geometry/index';
@@ -25,7 +35,7 @@ import { moduleLines, modulesAtLine } from './spec/ownership';
 import type { CodeFacts } from './analysis/types';
 import { Hud, type LabelText } from './ui/hud';
 import { Inspector, variantLabel } from './ui/inspector';
-import { ExportModal, GuideDrawer, ImportModal } from './ui/modals';
+import { ExportModal, GuideDrawer, HangarModal, ImportModal } from './ui/modals';
 import { ModulePopover } from './ui/modulePopover';
 
 const FREEZE_T = 2.4;
@@ -36,6 +46,7 @@ const LAND_HOLD = 0.5;
 
 const params = new URLSearchParams(location.search);
 const defaults = resolveDefaults(params, __CLASSROOM_DEFAULT__);
+const routeInit = resolveRoute(params, defaults.mode);
 const freezeAtRaw = params.get('freezeAt') ?? params.get('freezeat');
 const freezeAt = freezeAtRaw !== null && Number.isFinite(Number(freezeAtRaw)) ? Math.min(1, Math.max(0, Number(freezeAtRaw))) : null;
 const freeze = params.get('freeze') === '1' || params.has('freeze') || freezeAt !== null;
@@ -44,6 +55,53 @@ const quality: Quality = params.get('quality') === 'low' || params.get('quality'
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
 document.body.dataset.mode = defaults.mode;
+
+const PROGRESS_KEY = 'cg.progress.v1';
+const DRAFTS_KEY = 'cg.missionDrafts.v1';
+
+function loadProgress(): ProgressState {
+  try {
+    return parseProgress(localStorage.getItem(PROGRESS_KEY));
+  } catch {
+    return emptyProgress();
+  }
+}
+
+function saveProgress(): void {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore storage quota / sandbox restrictions.
+  }
+}
+
+function loadDrafts(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DRAFTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveDrafts(): void {
+  try {
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(missionDrafts));
+  } catch {
+    // Ignore storage quota / sandbox restrictions.
+  }
+}
+
+let progress: ProgressState = loadProgress();
+let missionDrafts: Record<string, string> = loadDrafts();
+let activeMission: MissionDef | null = null;
+let booted = false;
 
 /** Red-pen phrases on the ink atlas follow the UI language. */
 function syncRedPen(lang: Lang): void {
@@ -55,6 +113,7 @@ setLang(defaults.lang);
 syncRedPen(defaults.lang);
 
 const state = {
+  route: routeInit.route as AppRoute,
   presetId: defaults.preset as string | null,
   /** File name of imported code (overrides the preset-based title). */
   fileName: null as string | null,
@@ -89,6 +148,9 @@ const explodeBtn = $('explode-toggle');
 const explodePill = $('explode-pill');
 const codeBtn = $('code-toggle');
 const langBtn = $('lang-toggle');
+const routeToggle = $('route-toggle');
+const hangarBtn = $('hangar-btn');
+const unlockBanner = $('unlock-banner');
 const toast = $('toast');
 
 let stage: Stage | null = null;
@@ -110,10 +172,15 @@ const inspector = new Inspector($('inspector'), {
   onPreset: (id) => loadPreset(id),
   onCode: (code) => {
     if (code === state.code) return; // directive edits are already applied
-    // Typing (or Ctrl+Z) back to an untouched preset keeps its pill and title.
-    const same = PRESETS.find((p) => p.code === code);
-    state.presetId = same && !state.fileName ? same.id : null;
-    inspector.setPresetActive(state.presetId);
+    if (state.route === 'academy' && activeMission) {
+      missionDrafts[activeMission.id] = code;
+      saveDrafts();
+    } else {
+      // Typing (or Ctrl+Z) back to an untouched preset keeps its pill and title.
+      const same = PRESETS.find((p) => p.code === code);
+      state.presetId = same && !state.fileName ? same.id : null;
+      inspector.setPresetActive(state.presetId);
+    }
     rebuild(code);
   },
   onChip: (m, rect) => {
@@ -142,6 +209,26 @@ const inspector = new Inspector($('inspector'), {
   onQuickLaunch: () => {
     if (flight.mode === 'workbench') launch();
   },
+  onOpenImport: () => {
+    importModal.open();
+  },
+  onSelectMission: (step) => {
+    loadMission(step);
+  },
+  onResetMission: () => {
+    if (!activeMission) return;
+    loadMission(activeMission.step, true);
+    showToast(t('mission.ui.resetDone'), 1800);
+  },
+  onToggleUnlockAll: () => {
+    progress.teacherUnlockAll = !progress.teacherUnlockAll;
+    saveProgress();
+    if (state.spec && state.facts) {
+      const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
+      inspector.setRouteState(state.route, activeMission, mEval, progress);
+    }
+    showToast(t(progress.teacherUnlockAll ? 'mission.ui.unlockedToast' : 'mission.ui.lockedToast'), 2000);
+  },
 });
 const popover = new ModulePopover({
   onLoadExample: (example, variantName) => {
@@ -164,7 +251,98 @@ const exportModal = new ExportModal({
   fileName: () => `codeglider-${state.title.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_') || 'glider'}-${state.spec?.grade ?? 'X'}.svg`,
 });
 const guide = new GuideDrawer(defaults.mode === 'classroom' ? 'classroom' : 'judge');
-const overlays = [importModal, exportModal, guide];
+const hangarModal = new HangarModal(
+  () => progress,
+  () => resetProgress(),
+  (step) => loadMission(step),
+);
+const overlays = [importModal, exportModal, guide, hangarModal];
+
+const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function syncHangarPill(): void {
+  const rank = rankOf(progress);
+  const iconEl = hangarBtn.querySelector('[data-k="rank-icon"]');
+  const countEl = hangarBtn.querySelector('[data-k="parts-count"]');
+  if (iconEl) iconEl.textContent = rank.icon;
+  if (countEl) countEl.textContent = `${progress.parts.length}/${ALL_COLLECTIBLES.length}`;
+  hangarBtn.title = `${t(rank.titleKey)} · ${t('hangar.btn.title')}`;
+}
+
+let bannerTimer = 0;
+function showUnlockBanner(delta: ProgressDelta): void {
+  const chips: string[] = [];
+  if (delta.rankUp) {
+    chips.push(`<span class="ub-chip rank">${delta.rankUp.icon} ${escHtml(t('hangar.banner.rank', { rank: t(delta.rankUp.titleKey) }))}</span>`);
+  }
+  if (delta.newStars > 0) {
+    chips.push(`<span class="ub-chip star">★ ${escHtml(t('hangar.banner.stars', { count: delta.newStars }))}</span>`);
+  }
+  for (const a of delta.newAchievements.slice(0, 2)) {
+    chips.push(`<span class="ub-chip ach">${a.icon} ${escHtml(t('hangar.banner.ach', { name: t(a.titleKey) }))}</span>`);
+  }
+  for (const p of delta.newParts.slice(0, 2)) {
+    chips.push(`<span class="ub-chip part">🧩 ${escHtml(t('hangar.banner.part', { name: t(p.nameKey) }))}</span>`);
+  }
+  if (delta.newParts.length > 2) {
+    chips.push(`<span class="ub-chip more">+${delta.newParts.length - 2}</span>`);
+  }
+  if (!chips.length) return;
+  unlockBanner.innerHTML = chips.join('');
+  unlockBanner.hidden = false;
+  window.clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => {
+    unlockBanner.hidden = true;
+  }, 6500);
+  if (delta.rankUp || delta.newAchievements.length > 0 || delta.newStars > 0) synth.chime();
+}
+
+function applyProgressDelta(delta: ProgressDelta, celebrate = booted): void {
+  if (!delta.newParts.length && !delta.newAchievements.length && delta.newStars === 0 && !delta.rankUp) return;
+  saveProgress();
+  syncHangarPill();
+  if (hangarModal.isOpen) hangarModal.relabel();
+  if (celebrate) showUnlockBanner(delta);
+}
+
+function resetProgress(): void {
+  progress = emptyProgress();
+  missionDrafts = {};
+  saveProgress();
+  saveDrafts();
+  if (state.spec) recordEvent(progress, { spec: state.spec });
+  saveProgress();
+  syncHangarPill();
+  if (state.spec && state.facts) {
+    const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
+    inspector.setRouteState(state.route, activeMission, mEval, progress);
+  }
+}
+
+function isMissionUnlocked(step: number): boolean {
+  if (step <= 1 || progress.teacherUnlockAll) return true;
+  const prev = MISSIONS[step - 2];
+  return prev ? (progress.missionStars[prev.id] ?? 0) >= 1 : true;
+}
+
+function defaultAcademyStep(): number {
+  for (const m of MISSIONS) {
+    if (!isMissionUnlocked(m.step)) break;
+    if ((progress.missionStars[m.id] ?? 0) === 0) return m.step;
+  }
+  let highest = 1;
+  for (const m of MISSIONS) if (isMissionUnlocked(m.step)) highest = m.step;
+  return highest;
+}
+
+function syncRouteTabs(): void {
+  document.body.dataset.route = state.route;
+  for (const b of routeToggle.querySelectorAll<HTMLButtonElement>('[data-route]')) {
+    const on = b.dataset.route === state.route;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  }
+}
 
 function titleFor(): string {
   if (state.fileName) return state.fileName;
@@ -185,6 +363,8 @@ function rebuild(code: string): void {
   state.code = code;
   state.title = titleFor();
   labelCache = new Map();
+  const missionEval = state.route === 'academy' && activeMission ? activeMission.evaluate(code, facts, spec, null) : null;
+  inspector.setRouteState(state.route, activeMission, missionEval, progress);
   inspector.setSpec(spec, state.title);
   assembler?.update(spec, code, state.title);
   hud.setTelemetry(spec, assembler?.paperclips ?? spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
@@ -193,13 +373,20 @@ function rebuild(code: string): void {
   if (prevHash && prevHash !== spec.sourceHash) synth.rustle();
   if (flight.mode === 'workbench') hud.setDistance(0);
   popover.refresh(spec, popover.open ? moduleLines(spec, popover.open, facts).lines : undefined);
+  applyProgressDelta(recordEvent(progress, { spec }));
+  syncHangarPill();
 }
 
 /** Applies a pending (debounced) edit right away, e.g. before Ctrl+Enter launches. */
 function syncCode(): void {
   if (inspector.code !== state.code) {
-    state.presetId = null;
-    inspector.setPresetActive(null);
+    if (state.route === 'academy' && activeMission) {
+      missionDrafts[activeMission.id] = inspector.code;
+      saveDrafts();
+    } else {
+      state.presetId = null;
+      inspector.setPresetActive(null);
+    }
     rebuild(inspector.code);
   }
 }
@@ -208,6 +395,9 @@ function loadPreset(id: string): void {
   const p = getPreset(id) ?? PRESETS[0]!;
   if (flight.mode !== 'workbench') returnToWorkbench();
   popover.close();
+  state.route = 'lab';
+  activeMission = null;
+  syncRouteTabs();
   state.presetId = p.id;
   state.fileName = null;
   state.language = p.language;
@@ -217,9 +407,49 @@ function loadPreset(id: string): void {
   state.code = inspector.code;
 }
 
+function loadMission(step: number, resetToStarter = false): void {
+  const target = isMissionUnlocked(step) ? step : defaultAcademyStep();
+  const m = getMission(target) ?? MISSIONS[0]!;
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
+  popover.close();
+  state.route = 'academy';
+  activeMission = m;
+  syncRouteTabs();
+  if (resetToStarter) {
+    delete missionDrafts[m.id];
+    saveDrafts();
+  }
+  const code = resetToStarter ? m.starterCode : (missionDrafts[m.id] ?? m.starterCode);
+  state.presetId = null;
+  state.fileName = m.fileName;
+  state.language = m.language;
+  inspector.setPresetActive(null);
+  inspector.setCode(code, m.language);
+  rebuild(code);
+  state.code = inspector.code;
+  // Auto-ghost: race against the stage's broken starter plane so every refactor shows real +m improvement!
+  const starterSpec = buildSpec(m.starterCode, { language: m.language });
+  setGhost({ track: simulateFlight(starterSpec), appearance: starterSpec.base, grade: starterSpec.grade });
+  flight.autoGhost = true;
+}
+
+function setRoute(route: AppRoute): void {
+  if (route === state.route && (route === 'lab' || activeMission !== null)) return;
+  if (route === 'academy') {
+    loadMission(activeMission?.step ?? defaultAcademyStep());
+  } else {
+    setGhost(null);
+    flight.autoGhost = true;
+    loadPreset(state.presetId ?? defaults.preset);
+  }
+}
+
 function importFile(file: ImportedFile): void {
   if (flight.mode !== 'workbench') returnToWorkbench();
   popover.close();
+  state.route = 'lab';
+  activeMission = null;
+  syncRouteTabs();
   state.presetId = null;
   state.fileName = file.name;
   state.language = file.language;
@@ -235,6 +465,9 @@ function loadCodexExample(example: CodexExample, variantName: string): void {
   } else {
     if (flight.mode !== 'workbench') returnToWorkbench();
     popover.close();
+    state.route = 'lab';
+    activeMission = null;
+    syncRouteTabs();
     state.presetId = null;
     state.fileName = example.fileName;
     state.language = example.language;
@@ -319,6 +552,7 @@ function syncCourseLabels(): void {
 
 onLangChange((lang) => {
   syncLangPill();
+  syncHangarPill();
   themeBtn.textContent = t(`ui.theme.${state.theme}`);
   codeBtn.textContent = state.codeHidden ? t('ui.code.show') : t('ui.code.hide');
   labelCache = new Map();
@@ -441,13 +675,39 @@ function land(): void {
   stage.setBeat('landed', { crashed: tr.crashed });
   hud.setFlightMode('landed');
   hud.setDistance(tr.distanceM);
+  const ghostDelta = flight.ghost ? tr.distanceM - flight.ghost.track.distanceM : null;
+  const missionEval =
+    state.route === 'academy' && activeMission && state.spec && state.facts
+      ? activeMission.evaluate(state.code, state.facts, state.spec, tr)
+      : null;
+  if (state.spec) {
+    const delta = recordEvent(progress, {
+      spec: state.spec,
+      landedFlight: { crashed: tr.crashed, distanceM: tr.distanceM, ghostDelta },
+      missionResult:
+        missionEval && activeMission
+          ? { missionId: activeMission.id, stars: missionEval.stars, totalMissions: MISSIONS.length }
+          : undefined,
+    });
+    applyProgressDelta(delta, true);
+    if (state.facts) inspector.setRouteState(state.route, activeMission, missionEval, progress);
+  }
   hud.showResult({
     grade: flight.grade,
     distanceM: tr.distanceM,
     gatesPassed: tr.gatesPassed,
     crashed: tr.crashed,
-    ghostDelta: flight.ghost ? tr.distanceM - flight.ghost.track.distanceM : null,
+    ghostDelta,
     diagnosis: state.spec ? diagnoseFlight(state.spec, tr) : undefined,
+    mission:
+      missionEval && activeMission
+        ? {
+            step: activeMission.step,
+            titleKey: activeMission.titleKey,
+            eval: missionEval,
+            hasNext: activeMission.step < MISSIONS.length,
+          }
+        : undefined,
   });
   flight.last = flight.pending;
 }
@@ -474,6 +734,15 @@ langBtn.addEventListener('click', () => toggleLang());
 explodeBtn.addEventListener('click', () => setExplode(!state.explode));
 explodePill.addEventListener('click', () => setExplode(!state.explode));
 codeBtn.addEventListener('click', () => setCodeHidden(!state.codeHidden));
+routeToggle.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-route]');
+  if (b && (b.dataset.route === 'lab' || b.dataset.route === 'academy')) setRoute(b.dataset.route);
+});
+hangarBtn.addEventListener('click', () => hangarModal.toggle());
+unlockBanner.addEventListener('click', () => {
+  unlockBanner.hidden = true;
+  hangarModal.open();
+});
 $('github-btn').addEventListener('click', () => importModal.toggle());
 $('export-btn').addEventListener('click', () => {
   syncCode();
@@ -496,6 +765,9 @@ $('eq-btn').addEventListener('click', () => {
   synth.unlock();
   synth.cycleTimbre();
   syncAudioHud();
+});
+$('result-next').addEventListener('click', () => {
+  if (activeMission && activeMission.step < MISSIONS.length) loadMission(activeMission.step + 1);
 });
 $('result-back').addEventListener('click', () => returnToWorkbench());
 $('result-replay').addEventListener('click', () => launch());
@@ -555,8 +827,12 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'e') setExplode(!state.explode);
   else if (k === 'b') setTheme(state.theme === 'atelier' ? 'monument' : 'atelier');
   else if (k === 'l') toggleLang();
+  else if (k === 'h') hangarModal.toggle();
   else if (k === 'g' && flight.mode === 'workbench') captureGhost();
-  else if (/^[1-5]$/.test(k)) loadPreset(`ladder-grade-stats-${k}`);
+  else if (state.route === 'academy' && /^[1-6]$/.test(k)) {
+    const step = Number(k);
+    if (isMissionUnlocked(step)) loadMission(step);
+  } else if (/^[1-5]$/.test(k)) loadPreset(`ladder-grade-stats-${k}`);
 });
 window.addEventListener('resize', () => {
   syncStageInset();
@@ -566,6 +842,7 @@ window.addEventListener('hardware:detached', (e) => {
   const d = (e as CustomEvent<{ kind: string }>).detail;
   showToast(t('ui.toast.unclipped', { name: t(`hardware.${d.kind}.label`) }));
   if (d.kind === 'paperclip') synth.clink();
+  if (state.spec) applyProgressDelta(recordEvent(progress, { spec: state.spec, detachedHardware: true }), true);
 });
 window.addEventListener('hardware:attached', (e) => {
   const d = (e as CustomEvent<{ kind: string }>).detail;
@@ -626,7 +903,14 @@ setTheme(state.theme);
 setCodeHidden(false);
 syncLangPill();
 syncCourseLabels();
-loadPreset(state.presetId ?? 'royal-oop');
+if (routeInit.route === 'academy') {
+  if (params.has('mission') || params.has('stage')) progress.teacherUnlockAll = true;
+  loadMission(routeInit.missionStep);
+} else {
+  loadPreset(state.presetId ?? 'royal-oop');
+}
+booted = true;
+syncHangarPill();
 setExplode(state.explode);
 syncAudioHud();
 hud.setFlightMode('workbench');
@@ -651,6 +935,16 @@ if (autoLaunch) launch();
   spec: () => state.spec,
   flight: () => ({ mode: flight.mode, t: flight.t, track: flight.track, ghost: flight.ghost?.track ?? null }),
   defaults: () => defaults,
+  route: () => state.route,
+  mission: () => activeMission,
+  progress: () => progress,
+  setRoute,
+  loadMission,
+  openHangar: () => hangarModal.open(),
+  setCode: (code: string) => {
+    inspector.setCode(code, state.language);
+    rebuild(code);
+  },
   lang: () => getLang(),
   setLang: (l: Lang) => setLang(l),
   exportSvg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title }) : ''),

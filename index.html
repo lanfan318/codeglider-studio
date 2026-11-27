@@ -65,16 +65,19 @@
     </footer>
 
     <div id="result" class="result" role="status" hidden>
-      <div class="result-grade" data-k="r-grade">S</div>
-      <div class="result-stats">
-        <div><small data-i18n="ui.result.distance">Distance</small><b data-k="r-dist">0 m</b></div>
-        <div><small data-i18n="ui.result.gates">Gates Passed</small><b data-k="r-gates">0/5</b></div>
-        <div data-k="r-ghost-wrap"><small data-i18n="ui.result.ghost">Ghost Δ</small><b data-k="r-ghost">+0 m</b></div>
+      <div class="result-top">
+        <div class="result-grade" data-k="r-grade">S</div>
+        <div class="result-stats">
+          <div><small data-i18n="ui.result.distance">Distance</small><b data-k="r-dist">0 m</b></div>
+          <div><small data-i18n="ui.result.gates">Gates Passed</small><b data-k="r-gates">0/5</b></div>
+          <div data-k="r-ghost-wrap"><small data-i18n="ui.result.ghost">Ghost Δ</small><b data-k="r-ghost">+0 m</b></div>
+        </div>
+        <div class="result-actions">
+          <button id="result-back" class="tm-btn" type="button" data-i18n="ui.result.back">↩ Back to Workbench</button>
+          <button id="result-replay" class="tm-btn on" type="button" data-i18n="ui.result.replay">⟲ Replay</button>
+        </div>
       </div>
-      <div class="result-actions">
-        <button id="result-back" class="tm-btn" type="button" data-i18n="ui.result.back">↩ Back to Workbench</button>
-        <button id="result-replay" class="tm-btn on" type="button" data-i18n="ui.result.replay">⟲ Replay</button>
-      </div>
+      <div class="result-diag" data-k="r-diag" hidden></div>
     </div>
     <button id="code-tab" class="code-tab" type="button" data-i18n="ui.codeTab" data-i18n-title="ui.codeTab.title" title="Back to the workbench and code (Esc)">‹ Code</button>
 

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getPreset, PRESETS } from '../src/presets/index';
 import { COURSE_GATES, PASS_SCORE, simulateFlight } from '../src/sim/index';
-import { buildSpec, type OrigamiChimeraSpec } from '../src/spec/index';
+import { buildSpec, diagnoseFlight, type OrigamiChimeraSpec } from '../src/spec/index';
 
 const spec = (id: string): OrigamiChimeraSpec => buildSpec(getPreset(id)!.code);
 const outcome = (s: OrigamiChimeraSpec) => {
@@ -122,5 +122,25 @@ describe('flight sim: guided gates and outcomes', () => {
       const band = f.flightScore >= 90 ? 'S' : f.flightScore >= 80 ? 'A' : f.flightScore >= 70 ? 'B' : f.flightScore >= 60 ? 'C' : f.flightScore >= 45 ? 'D' : 'F';
       expect(Math.abs(f.aero.ld / table[band]! - 1)).toBeLessThanOrEqual(0.1);
     }
+  });
+
+  it('post-flight diagnosis explains crash causes and prioritizes actionable fixes with line numbers', () => {
+    const bad = spec('ladder-grade-stats-1');
+    const crashTrack = simulateFlight(bad);
+    const diag = diagnoseFlight(bad, crashTrack);
+    expect(diag.crashed).toBe(true);
+    expect(diag.causes.length).toBeGreaterThanOrEqual(2);
+    expect(diag.causes.some((c) => c.key === 'hardware')).toBe(true);
+    expect(diag.fixes.length).toBeGreaterThanOrEqual(3);
+    expect(diag.fixes[0]!.severity).toBe('error');
+    for (const f of diag.fixes) {
+      expect(f.line).toBeGreaterThan(0);
+      expect(f.tipKey).toBe(`finding.${f.ruleId}.tip`);
+    }
+
+    const royal = spec('royal-oop');
+    const cleanDiag = diagnoseFlight(royal, simulateFlight(royal));
+    expect(cleanDiag.crashed).toBe(false);
+    expect(cleanDiag.causes).toEqual([]);
   });
 });

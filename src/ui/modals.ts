@@ -61,6 +61,33 @@ abstract class Overlay {
 
 // ------------------------------------------------------------------ import
 
+const LIVE_GITHUB_DEMOS = [
+  {
+    id: 'fastapi',
+    labelKey: 'import.live.fastapi',
+    url: 'https://github.com/fastapi/fastapi/blob/master/fastapi/background.py',
+    badge: 'Python · S',
+  },
+  {
+    id: 'flask',
+    labelKey: 'import.live.flask',
+    url: 'https://github.com/pallets/flask/blob/main/src/flask/ctx.py',
+    badge: 'Python · S',
+  },
+  {
+    id: 'hono',
+    labelKey: 'import.live.hono',
+    url: 'https://github.com/honojs/hono/blob/main/src/utils/cookie.ts',
+    badge: 'TS · A',
+  },
+  {
+    id: 'self',
+    labelKey: 'import.live.self',
+    url: 'https://github.com/lanfan318/codeglider-studio/blob/main/src/spec/morphogen.ts',
+    badge: 'Self · B',
+  },
+] as const;
+
 export class ImportModal extends Overlay {
   private status: { kind: 'idle' | 'busy' | 'ok' | 'err'; key: string; params?: Record<string, string | number> } = { kind: 'idle', key: '' };
   private url = '';
@@ -72,7 +99,12 @@ export class ImportModal extends Overlay {
       if (!b) return;
       if (b.dataset.act === 'close') this.close();
       else if (b.dataset.act === 'file') this.panel.querySelector<HTMLInputElement>('input[type=file]')?.click();
-      else if (b.dataset.snap) {
+      else if (b.dataset.liveUrl) {
+        this.url = b.dataset.liveUrl;
+        const input = this.panel.querySelector<HTMLInputElement>('input[name=gh]');
+        if (input) input.value = this.url;
+        void this.fetchUrl();
+      } else if (b.dataset.snap) {
         const s = SNAPSHOTS.find((x) => x.id === b.dataset.snap);
         if (s) this.done({ name: s.name, code: s.code, language: s.language, source: s.source, bytes: s.code.length });
       }
@@ -115,6 +147,8 @@ export class ImportModal extends Overlay {
       </form>
       <div class="ov-row ov-file"><button type="button" class="ov-btn" data-act="file">${esc(t('import.file'))}</button><small>${esc(t('import.file.hint'))}</small>
         <input type="file" accept=".py,.js,.ts,.mjs,text/x-python,text/javascript,text/plain" hidden/></div>
+      <div class="ov-sub">${esc(t('import.live'))}</div>
+      <div class="ov-snaps ov-live">${LIVE_GITHUB_DEMOS.map((d) => `<button type="button" class="ov-btn snap" data-live-url="${esc(d.url)}"${st.kind === 'busy' ? ' disabled' : ''}><b>${esc(t(d.labelKey))}</b><code>${esc(d.badge)}</code></button>`).join('')}</div>
       <div class="ov-sub">${esc(t('import.snapshots'))}</div>
       <div class="ov-snaps">${SNAPSHOTS.map((s) => `<button type="button" class="ov-btn snap" data-snap="${s.id}"><b>${esc(t(s.labelKey))}</b><code>${esc(s.name)}</code></button>`).join('')}</div>
       ${msg}

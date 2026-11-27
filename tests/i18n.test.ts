@@ -32,10 +32,11 @@ describe('i18n parity (en.json is the source of truth)', () => {
     expect(long).toEqual([]);
   });
 
-  it('every scoring rule has a title and a red-pen phrase', () => {
+  it('every scoring rule has a title, red-pen phrase, and actionable fix tip', () => {
     for (const id of Object.keys(RULES)) {
       expect(enDict[`finding.${id}.title`], id).toBeTruthy();
       expect(enDict[`finding.${id}.redpen`], id).toBeTruthy();
+      expect(enDict[`finding.${id}.tip`], id).toBeTruthy();
     }
   });
 

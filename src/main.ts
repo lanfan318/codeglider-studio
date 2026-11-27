@@ -19,7 +19,7 @@ import { setRuleNotes } from './scene/materials/redPen';
 import { Stage, type Quality } from './scene/stage';
 import type { ThemeId } from './scene/themes';
 import { COURSE_FLOOR_Y, METERS_PER_L, RAIL_END_Z, sampleAt, simulateFlight, type FlightTrack } from './sim/index';
-import { buildSpec, buildSpecWithFacts, explainModule, RULES, type Language, type OrigamiChimeraSpec } from './spec/index';
+import { buildSpec, buildSpecWithFacts, diagnoseFlight, explainModule, RULES, type Language, type OrigamiChimeraSpec } from './spec/index';
 import type { CodexExample } from './spec/codex';
 import { moduleLines, modulesAtLine } from './spec/ownership';
 import type { CodeFacts } from './analysis/types';
@@ -431,6 +431,7 @@ function land(): void {
     gatesPassed: tr.gatesPassed,
     crashed: tr.crashed,
     ghostDelta: flight.ghost ? tr.distanceM - flight.ghost.track.distanceM : null,
+    diagnosis: state.spec ? diagnoseFlight(state.spec, tr) : undefined,
   });
   flight.last = flight.pending;
 }
@@ -482,6 +483,14 @@ $('eq-btn').addEventListener('click', () => {
 });
 $('result-back').addEventListener('click', () => returnToWorkbench());
 $('result-replay').addEventListener('click', () => launch());
+$('result').addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-fix-line]');
+  if (!btn) return;
+  const line = Number(btn.dataset.fixLine);
+  returnToWorkbench();
+  if (state.codeHidden) setCodeHidden(false);
+  if (Number.isFinite(line) && line > 0) inspector.jumpTo(line);
+});
 $('code-tab').addEventListener('click', () => returnToWorkbench());
 
 // Audio may only start inside a user gesture.

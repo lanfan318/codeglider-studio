@@ -1,9 +1,10 @@
 // Floating HUD: telemetry pill, explode-view callout badges (with leader lines) and the hover tag.
 import { t } from '../i18n/index';
 import type { DnaModule, ModuleLabel } from '../scene/assembler';
-import type { OrigamiChimeraSpec } from '../spec/index';
+import type { FlightDiagnosis, OrigamiChimeraSpec } from '../spec/index';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
 /** Localized callout text for one module (title, variant label, reason). */
 export type LabelText = (m: DnaModule) => { title: string; variant: string; reason: string };
@@ -101,7 +102,7 @@ export class Hud {
     bars.forEach((b, i) => (b.style.transform = `scaleY(${(0.18 + 0.82 * Math.min(1, energy[i] ?? 0)).toFixed(3)})`));
   }
 
-  showResult(r: { grade: string; distanceM: number; gatesPassed: number; crashed: boolean; ghostDelta: number | null } | null): void {
+  showResult(r: { grade: string; distanceM: number; gatesPassed: number; crashed: boolean; ghostDelta: number | null; diagnosis?: FlightDiagnosis } | null): void {
     const box = document.getElementById('result');
     if (!box) return;
     if (!r || this.mode !== 'landed') {
@@ -121,6 +122,46 @@ export class Hud {
     if (r.ghostDelta !== null) set('r-ghost', `${r.ghostDelta >= 0 ? '+' : '−'}${Math.abs(r.ghostDelta).toFixed(0)} m`);
     box.dataset.grade = r.grade;
     box.classList.toggle('better', (r.ghostDelta ?? 0) > 0);
+    box.classList.toggle('crashed', r.crashed);
+
+    const diagEl = box.querySelector<HTMLElement>('[data-k="r-diag"]');
+    if (diagEl) {
+      const d = r.diagnosis;
+      if (!d) {
+        diagEl.hidden = true;
+      } else if (!d.crashed && d.fixes.length === 0 && d.causes.length === 0) {
+        diagEl.innerHTML = `<div class="diag-perfect">✨ ${esc(t('flight.diag.perfect'))}</div>`;
+        diagEl.hidden = false;
+      } else {
+        const heading = d.crashed ? t('flight.diag.crashTitle') : t('flight.diag.improveTitle');
+        const causesHtml = d.causes.length
+          ? `<div class="diag-causes">${d.causes
+              .map((c) => {
+                const text = t(`flight.cause.${c.key}`, { score: Math.round(c.score), count: c.count ?? 0 });
+                return `<span class="diag-cause ${c.score < 50 || c.key === 'hardware' ? 'bad' : 'warn'}">${esc(text)}</span>`;
+              })
+              .join('')}</div>`
+          : '';
+        const fixesHtml = d.fixes.length
+          ? `<div class="diag-sub">${esc(t('flight.diag.fixHeading'))}</div>
+             <ol class="diag-fixes">${d.fixes
+               .map((f) => {
+                 const cnt = f.count > 1 ? `<span class="diag-cnt">×${f.count}</span>` : '';
+                 const pts = f.points > 0 ? `<span class="diag-pts">−${f.points.toFixed(0)}</span>` : '';
+                 return `<li class="diag-fix sev-${f.severity}">
+                   <div class="diag-fix-top">
+                     <span class="diag-fix-title"><b>${esc(t(f.titleKey))}</b>${cnt}${pts}</span>
+                     <button type="button" class="diag-jump" data-fix-line="${f.line}">${esc(t('flight.diag.jumpFix', { line: f.line }))}</button>
+                   </div>
+                   <div class="diag-fix-tip">${fmtTip(t(f.tipKey))}</div>
+                 </li>`;
+               })
+               .join('')}</ol>`
+          : '';
+        diagEl.innerHTML = `<div class="diag-head">${d.crashed ? '💥 ' : '🧭 '}${esc(heading)}</div>${causesHtml}${fixesHtml}`;
+        diagEl.hidden = false;
+      }
+    }
     box.hidden = false;
   }
 

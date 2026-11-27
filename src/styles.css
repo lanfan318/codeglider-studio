@@ -253,22 +253,63 @@ body[data-flight='charging'] .code-tab, body[data-flight='flying'] .code-tab, bo
 body[data-flight='charging'] .card, body[data-flight='flying'] .card, body[data-flight='landed'] .card { transform: translateX(-380px); opacity: 0; pointer-events: none; }
 body[data-flight='flying'] .labels, body[data-flight='landed'] .labels, body[data-flight='charging'] .labels { opacity: 0; }
 .result {
-  position: fixed; z-index: 7; left: 50%; top: 66px; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 18px; padding: 12px 14px 12px 16px; border-radius: 18px;
-  background: var(--glass-strong); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
-  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.3); animation: rise 320ms var(--ease); white-space: nowrap;
+  position: fixed; z-index: 7; left: 50%; top: 58px; transform: translateX(-50%);
+  width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 134px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px; padding: 13px 16px 14px; border-radius: 18px;
+  background: rgba(10, 17, 32, 0.94); border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  backdrop-filter: blur(20px) saturate(1.3); -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.42); animation: rise 320ms var(--ease);
 }
-.result-grade { font-family: var(--serif); font-size: 38px; font-weight: 700; line-height: 1; color: var(--accent); width: 40px; text-align: center; }
+body[data-theme='monument'] .result { background: rgba(255, 251, 244, 0.95); box-shadow: 0 18px 46px rgba(42, 31, 68, 0.22); }
+.result.crashed { border-color: rgba(255, 90, 110, 0.58); }
+.result-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.result-grade { font-family: var(--serif); font-size: 38px; font-weight: 700; line-height: 1; color: var(--accent); width: 40px; text-align: center; flex: none; }
 .result[data-grade='F'] .result-grade, .result[data-grade='D'] .result-grade { color: #ff5a6e; }
-.result-stats { display: flex; gap: 18px; }
+.result-stats { display: flex; gap: 16px; flex: 1; }
 .result-stats div { display: flex; flex-direction: column; gap: 2px; }
 .result-stats div[hidden] { display: none; }
 .result-stats small { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--ink-dim); }
-.result-stats b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.result-stats b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .result.better [data-k='r-ghost'] { color: #3fe0a0; }
 body[data-theme='monument'] .result.better [data-k='r-ghost'] { color: #0f7f68; }
-.result-actions { display: flex; gap: 6px; }
+.result-actions { display: flex; gap: 6px; margin-left: auto; }
+.result-diag { padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.diag-head { font-weight: 700; font-size: 12.5px; letter-spacing: 0.01em; color: var(--ink); }
+.result.crashed .diag-head { color: #ff7a8a; }
+body[data-theme='monument'] .result.crashed .diag-head { color: #b91c34; }
+.diag-perfect { font-size: 12px; font-weight: 600; color: var(--accent); }
+.diag-causes { display: flex; flex-wrap: wrap; gap: 6px; }
+.diag-cause {
+  font-size: 11px; line-height: 1.35; padding: 4px 9px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.diag-cause.bad { border-color: rgba(255, 90, 110, 0.45); background: rgba(255, 90, 110, 0.13); color: #ffd4da; }
+body[data-theme='monument'] .diag-cause.bad { color: #9f1239; background: rgba(225, 29, 72, 0.09); }
+.diag-sub { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-dim); font-weight: 600; }
+.diag-fixes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.diag-fix {
+  padding: 7px 10px; border-radius: 11px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04); display: flex; flex-direction: column; gap: 3px;
+}
+body[data-theme='monument'] .diag-fix { background: rgba(255, 255, 255, 0.65); }
+.diag-fix.sev-error { border-left: 3px solid #ff5a6e; }
+.diag-fix.sev-warn { border-left: 3px solid #f2c46d; }
+.diag-fix.sev-info { border-left: 3px solid var(--accent); }
+.diag-fix-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diag-fix-title { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink); }
+.diag-cnt { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); color: var(--ink-dim); }
+body[data-theme='monument'] .diag-cnt { background: rgba(43, 36, 64, 0.08); }
+.diag-pts { font: 600 10px var(--mono); color: #ff7a8a; }
+body[data-theme='monument'] .diag-pts { color: #b91c34; }
+.diag-fix-tip { font-size: 11px; line-height: 1.5; color: var(--ink-dim); }
+.diag-fix-tip code { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+body[data-theme='monument'] .diag-fix-tip code { background: rgba(43, 36, 64, 0.08); }
+.diag-jump {
+  flex: none; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 999px;
+  padding: 2px 9px; font: 600 10.5px var(--mono); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+  transition: background 150ms var(--ease), transform 150ms var(--ease);
+}
+.diag-jump:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); transform: translateY(-1px); }
 .result[hidden], .ghost-badge[hidden] { display: none; }
 /* The post-flight card belongs to the landing beat only (never visible on the workbench, e.g. ?explode=1). */
 body:not([data-flight='landed']) .result { display: none !important; }
@@ -398,6 +439,7 @@ body[data-theme='monument'] .ov-btn { background: rgba(255, 255, 255, 0.5); }
 .ov-file small { color: var(--ink-dim); font-size: 11px; }
 .ov-sub { margin: 16px 0 7px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; color: var(--accent); }
 .ov-snaps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ov-snaps.ov-live { grid-template-columns: repeat(2, 1fr); }
 .ov-btn.snap { height: auto; padding: 9px 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; white-space: normal; }
 .ov-btn.snap code { font: 10px var(--mono); color: var(--ink-dim); }
 .ov-status { margin-top: 12px; padding: 8px 11px; border-radius: 10px; font-size: 12px; }

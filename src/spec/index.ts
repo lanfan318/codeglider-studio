@@ -11,6 +11,7 @@ export * from './types';
 export { parseDirectives } from './directives';
 export { scoreFacts, gradeFor, WEIGHTS, RULES } from './scorer';
 export { diffSpecs, explainModule } from './explain';
+export { diagnoseFlight, type CauseKey, type FlightCause, type FlightDiagnosis, type FlightFix } from './flightReport';
 
 export interface SpecResult {
   spec: OrigamiChimeraSpec;

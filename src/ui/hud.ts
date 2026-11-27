@@ -1,0 +1,187 @@
+// Floating HUD: telemetry pill, explode-view callout badges (with leader lines) and the hover tag.
+import { t } from '../i18n/index';
+import type { DnaModule, ModuleLabel } from '../scene/assembler';
+import type { OrigamiChimeraSpec } from '../spec/index';
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Localized callout text for one module (title, variant label, reason). */
+export type LabelText = (m: DnaModule) => { title: string; variant: string; reason: string };
+
+export class Hud {
+  private mode = 'workbench';
+  private audio: { muted: boolean; timbre: string } = { muted: false, timbre: 'musicbox' };
+  private lastResult: Parameters<Hud['showResult']>[0] = null;
+  private readonly labelBox: HTMLElement;
+  private readonly svg: SVGSVGElement;
+  private readonly tag: HTMLElement;
+  private readonly badges = new Map<DnaModule, HTMLElement>();
+
+  constructor(
+    private readonly telemetry: HTMLElement,
+    labels: HTMLElement,
+    tag: HTMLElement,
+  ) {
+    this.labelBox = labels;
+    this.tag = tag;
+    this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.svg.classList.add('leaders');
+    labels.appendChild(this.svg);
+  }
+
+  setTelemetry(spec: OrigamiChimeraSpec, paperclips: number): void {
+    const el0 = this.telemetry;
+    const set = (k: string, v: string): void => {
+      const el = el0.querySelector(`[data-k="${k}"]`);
+      if (el) el.textContent = v;
+    };
+    set('grade', spec.grade);
+    set('score', spec.total.toFixed(1));
+    set('clips', String(paperclips));
+    el0.dataset.grade = spec.grade;
+    el0.title = `${t(`paradigm.${spec.paradigm.primary}`)} · ${t(`module.aeroFx.${spec.appearance.aeroFx.trailStyle}.name`)}`;
+  }
+
+  /** Re-applies translated dynamic labels after a language switch. */
+  relabel(): void {
+    this.setFlightMode(this.mode);
+    this.setAudio(this.audio.muted, this.audio.timbre);
+    if (this.lastResult && !document.getElementById('result')?.hidden) this.showResult(this.lastResult);
+  }
+
+  private field(k: string): HTMLElement | null {
+    return document.querySelector(`[data-k="${k}"]`);
+  }
+
+  /** Launch button label + body flight state ('workbench' | 'charging' | 'flying' | 'landed'). */
+  setFlightMode(mode: string): void {
+    this.mode = mode;
+    const b = document.getElementById('launch-btn');
+    if (b) {
+      b.innerHTML = mode === 'workbench' ? `${esc(t('ui.launch'))} <kbd>Space</kbd>` : `${esc(t('ui.workbench'))} <kbd>Esc</kbd>`;
+      b.classList.toggle('on', mode !== 'workbench');
+    }
+    document.body.dataset.flight = mode;
+    // The post-flight result card only exists after landing.
+    if (mode !== 'landed') this.showResult(null);
+  }
+
+  setDistance(m: number): void {
+    const el = this.field('dist');
+    if (el) el.textContent = m.toFixed(0);
+  }
+
+  setGhost(info: { grade: string; distanceM: number } | null): void {
+    const badge = document.getElementById('ghost-badge');
+    const btn = document.getElementById('ghost-btn');
+    if (!badge || !btn) return;
+    badge.hidden = !info;
+    btn.classList.toggle('on', !!info);
+    const el = this.field('ghost');
+    if (el && info) el.textContent = `${info.grade} · ${info.distanceM.toFixed(0)} m`;
+  }
+
+  /** `timbre` is the synth timbre id (`musicbox` | `synth` | `retro`). */
+  setAudio(muted: boolean, timbre: string): void {
+    this.audio = { muted, timbre };
+    const b = document.getElementById('audio-btn');
+    if (b) {
+      b.textContent = muted ? '🔇' : '🔊';
+      b.setAttribute('aria-label', muted ? t('ui.unmute') : t('ui.mute'));
+    }
+    const eq = document.getElementById('eq-btn');
+    eq?.classList.toggle('muted', muted);
+    const el = this.field('timbre');
+    if (el) el.textContent = t(`ui.timbre.${timbre}`);
+  }
+
+  /** Drives the 4 mini EQ bars (0..1 each). */
+  setEq(energy: number[]): void {
+    const bars = document.querySelectorAll<HTMLElement>('#eq-btn i');
+    bars.forEach((b, i) => (b.style.transform = `scaleY(${(0.18 + 0.82 * Math.min(1, energy[i] ?? 0)).toFixed(3)})`));
+  }
+
+  showResult(r: { grade: string; distanceM: number; gatesPassed: number; crashed: boolean; ghostDelta: number | null } | null): void {
+    const box = document.getElementById('result');
+    if (!box) return;
+    if (!r || this.mode !== 'landed') {
+      box.hidden = true;
+      return;
+    }
+    this.lastResult = r;
+    const set = (k: string, v: string): void => {
+      const el = box.querySelector(`[data-k="${k}"]`);
+      if (el) el.textContent = v;
+    };
+    set('r-grade', r.grade);
+    set('r-dist', `${r.distanceM.toFixed(0)} m${r.crashed ? ` · ${t('ui.result.crash')}` : ''}`);
+    set('r-gates', `${r.gatesPassed}/5`);
+    const gw = box.querySelector<HTMLElement>('[data-k="r-ghost-wrap"]');
+    if (gw) gw.hidden = r.ghostDelta === null;
+    if (r.ghostDelta !== null) set('r-ghost', `${r.ghostDelta >= 0 ? '+' : '−'}${Math.abs(r.ghostDelta).toFixed(0)} m`);
+    box.dataset.grade = r.grade;
+    box.classList.toggle('better', (r.ghostDelta ?? 0) > 0);
+    box.hidden = false;
+  }
+
+  /** Lays out callouts: sorted by y, pushed apart >= 22 px, kept out of the code card. */
+  showLabels(labels: ModuleLabel[], visible: boolean, minX: number, width: number, height: number, text?: LabelText): void {
+    this.labelBox.classList.toggle('on', visible);
+    if (!visible) return;
+    const cx = (minX + width) / 2;
+    const placed = labels
+      .filter((l) => l.visible)
+      .map((l) => {
+        const right = l.x >= cx;
+        return { l, right, x: right ? Math.min(width - 250, l.x + 70) : Math.max(minX + 16, l.x - 250), y: l.y - 22 };
+      })
+      .sort((a, b) => a.y - b.y);
+    for (const side of [true, false]) {
+      const col = placed.filter((p) => p.right === side);
+      for (let i = 1; i < col.length; i++) col[i]!.y = Math.max(col[i]!.y, col[i - 1]!.y + 64);
+      for (const p of col) p.y = Math.min(Math.max(70, p.y), height - 140);
+    }
+    let lines = '';
+    for (const p of placed) {
+      let el = this.badges.get(p.l.module);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'callout';
+        this.labelBox.appendChild(el);
+        this.badges.set(p.l.module, el);
+      }
+      const lt = text ? text(p.l.module) : { title: p.l.title, variant: p.l.variant, reason: p.l.reason };
+      const html = `<div class="callout-title">${esc(lt.title)} <code>${esc(lt.variant)}</code></div><div class="callout-reason">${esc(lt.reason)}</div>`;
+      if (el.dataset.html !== html) {
+        el.innerHTML = html;
+        el.dataset.html = html;
+      }
+      el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+      const ex = p.right ? p.x : p.x + 234;
+      lines += `<line x1="${p.l.x.toFixed(1)}" y1="${p.l.y.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${(p.y + 22).toFixed(1)}"/><circle cx="${p.l.x.toFixed(1)}" cy="${p.l.y.toFixed(1)}" r="3"/>`;
+    }
+    this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    this.svg.setAttribute('width', String(width));
+    this.svg.setAttribute('height', String(height));
+    this.svg.innerHTML = lines;
+  }
+
+  /** Hover tooltip: a bold title, an optional `because` line and a hint. Kept inside the viewport. */
+  showTag(title: string | null, x: number, y: number, because = '', hint = ''): void {
+    if (!title) {
+      this.tag.hidden = true;
+      return;
+    }
+    this.tag.hidden = false;
+    const html = `<b>${esc(title)}</b>${because ? `<span class="tag-why">${esc(because)}</span>` : ''}${hint ? `<span class="tag-hint">${esc(hint)}</span>` : ''}`;
+    if (this.tag.dataset.html !== html) {
+      this.tag.innerHTML = html;
+      this.tag.dataset.html = html;
+    }
+    const w = this.tag.offsetWidth || 220;
+    const h = this.tag.offsetHeight || 48;
+    const px = x + 16 + w > window.innerWidth - 8 ? x - 16 - w : x + 16;
+    const py = Math.min(window.innerHeight - h - 8, y + 14);
+    this.tag.style.transform = `translate(${Math.round(px)}px, ${Math.round(py)}px)`;
+  }
+}

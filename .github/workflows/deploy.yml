@@ -1,0 +1,58 @@
+name: Deploy to GitHub Pages
+
+# One click: push to main (or run manually) -> Kiro compliance, typecheck, tests, builds -> GitHub Pages.
+# The Live URL serves dist/ (EN + Atelier + Royal OOP); the offline classroom file is published next to it
+# as codeglider-classroom.html (中文 + Monument Valley + Ladder 1, works from a USB stick).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Kiro compliance (.kiro/, MIT, i18n parity)
+        run: npm run check:kiro
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Offline single-file builds
+        run: |
+          npm run build:singlefile
+          npm run build:classroom
+          cp dist-single/index.html dist/codeglider.html
+          cp dist-classroom/index.html dist/codeglider-classroom.html
+      - name: MCP server build + smoke test
+        run: |
+          npm run build:mcp
+          npm run smoke:mcp
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

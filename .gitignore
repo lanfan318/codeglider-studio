@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-single/
+dist-classroom/
+tools/mcp-dna/dist/
+
+# Test / tooling output
+coverage/
+test-results/
+playwright-report/
+*.log
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
+# NOTE: .kiro/ is part of the product (specs, steering, hooks, MCP settings).
+# It must stay committed. `npm run check:kiro` fails if anything here ignores it.

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "codeglider-dna": {
+      "command": "node",
+      "args": ["tools/mcp-dna/dist/server.js"],
+      "env": {},
+      "disabled": false,
+      "autoApprove": ["analyze_code", "spec_from_code", "diff_specs", "explain_module"]
+    }
+  }
+}

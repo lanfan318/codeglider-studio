@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "name": "i18n Parity",
+  "description": "When English strings, presets or UI text change, keep Chinese in parity: same keys, same placeholders, classroom tone.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": [
+      "src/i18n/**/*.json",
+      "src/i18n/**/*.ts",
+      "src/presets/**/*.ts",
+      "src/ui/**/*.ts"
+    ]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Check English/Chinese parity. 1) Compare src/i18n/en.json and src/i18n/zh.json, then run npx vitest run tests/i18n.test.ts: every key present in both, identical placeholder sets ({line}, {count}, {name}), no empty strings, `_one/_other` plural pairs complete. 2) Every preset in src/presets/index.ts must have both `title.en/zh` and `blurb.en/zh`. 3) Use the glossary in .kiro/steering/i18n.md for module, dimension and hardware names; never translate variant ids. 4) Chinese red-pen phrases stay within 12 characters and use a kind teacher's tone. 5) Flag any hard-coded user-facing string in src/ui/** that bypasses t(). Fix missing Chinese entries directly and report what changed."
+  }
+}

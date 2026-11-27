@@ -1,0 +1,23 @@
+# Tasks: Studio UI, themes and i18n (M1 Task 5 + M4)
+
+- [x] 0. Dual build scaffold: `dist/` web build and `dist-single/` offline single HTML (M1; verified by `npm run build` and `npm run build:singlefile`)
+  - _Requirements: 7_
+- [x] 1. URL params with typed fallbacks and dual-audience defaults (`src/app/defaults.ts`: judge = EN + Atelier + Royal OOP, `?mode=classroom` / `CLASSROOM_DEFAULT=1` = 中文 + Monument + Ladder 1; covered by `tests/studio.test.ts`). Persistence deliberately left out so demo defaults stay deterministic.
+  - _Requirements: 4.1, 4.3_
+- [x] 2. Code card (syntax-highlighted textarea editor with a line-highlight layer), DNA bar (6 chips), floating telemetry capsule
+  - _Requirements: 1.1_
+  - Note: CodeMirror 6 replaced by the lighter overlay editor; native `insertText` keeps Ctrl+Z undo for directive writes.
+- [x] 3. i18n framework: `src/i18n/en.json` source of truth, `zh.json` parity-tested, `t()` with `{name}` placeholders, `data-i18n*` DOM binding, `EN / 中` pill, no reload
+  - _Requirements: 5_
+- [x] 4. Two-way highlighting: 3D hover / DNA-chip hover or focus -> module rim light + owning code lines (scrolled into view) + `because` tooltip; editor caret on a finding line -> the 3D module pulses (`src/spec/ownership.ts`)
+  - _Requirements: 2_
+- [x] 5. Variant popover (`src/ui/modulePopover.ts`) writing `# @glider` / `// @glider` lines with a gold flash, striped `✦` DNA chip, gear card with "fix the code to remove it" + Reset Directives; honesty proven for every preset (`tests/studio.test.ts`)
+  - _Requirements: 3_
+- [x] 6. A4 SVG fold-pattern export (`src/export/foldSvg.ts`, pure, in `tsconfig.core.json`): base-derived crease family, real code on the wings, red-pen marks, `📎 L{n}` weights, grade seal, predicted distance, 4 bilingual steps; preview modal with Download + Print (`tests/export.test.ts`)
+  - _Requirements: 6.1_
+- [x] 7. GitHub import (blob -> raw, `owner/repo` via Contents API, jsDelivr fallback), local file / drag-drop, 200 KB + extension + binary guards, bilingual 404 / 403 / 429 / oversize / extension / offline errors, 3 offline snapshots
+  - _Requirements: 6.2_
+- [x] 8. Full bilingual pass (presets, modules, variants, gates, findings, red pen on the ink atlas, modals, guide drawer, SVG) and the classroom mode defaults + `npm run build:classroom`
+  - _Requirements: 4.2, 5.2, 7_
+- [x] 9. Presenter / judge guide drawer (T or ?): classroom 3-minute script + Kiroween judge tour; `.github/workflows/deploy.yml` one-click Pages deploy
+- [ ] 10. Gate: Playwright journeys on Chromium/Firefox/WebKit, zero-occlusion rectangles at 1280×720 and 1920×1080 (manual headless-Chromium screenshots done for M3b+M4; automated e2e still open)

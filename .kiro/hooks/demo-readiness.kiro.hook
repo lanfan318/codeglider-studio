@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "Demo Readiness",
+  "description": "Manual trigger before a demo or submission: run the full verification chain (typecheck, tests, both builds, MCP build + smoke test, Kiro compliance).",
+  "version": "1",
+  "when": {
+    "type": "userTriggered"
+  },
+  "then": {
+    "type": "runCommand",
+    "command": "npm run demo:ready",
+    "timeout": 600
+  }
+}

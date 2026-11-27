@@ -1,0 +1,40 @@
+{
+  "name": "codeglider-studio",
+  "version": "0.1.0",
+  "description": "CodeGlider: print your code on paper, fold it into a chimera glider, fly it through a wind tunnel.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Chen Haodong",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:singlefile": "vite build --mode single",
+    "build:classroom": "vite build --mode classroom",
+    "build:mcp": "esbuild tools/mcp-dna/server.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=tools/mcp-dna/dist/server.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json",
+    "check:kiro": "node scripts/check-kiro.mjs",
+    "smoke:mcp": "node scripts/mcp-smoke.mjs",
+    "report": "esbuild scripts/dna-report.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/dna-report.mjs --log-level=warning && node node_modules/.cache/dna-report.mjs",
+    "verify": "npm run typecheck && npm test && npm run check:kiro",
+    "demo:ready": "npm run typecheck && npm test && npm run build && npm run build:singlefile && npm run build:classroom && npm run build:mcp && npm run smoke:mcp && npm run check:kiro"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

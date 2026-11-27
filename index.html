@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="CodeGlider: your code, printed on paper and folded into a modular 3D origami glider." />
+    <title>CodeGlider Studio</title>
+  </head>
+  <body data-theme="atelier">
+    <div id="stage" class="stage" aria-label="3D origami glider workbench"></div>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <div class="brand">
+      <header class="wordmark">CodeGlider<span data-i18n="ui.studio">studio</span></header>
+      <button id="lang-toggle" class="pill lang-pill" type="button" data-i18n-title="ui.lang.title" title="Switch language (L)"><b data-l="en">EN</b><i>/</i><b data-l="zh">中</b></button>
+    </div>
+
+    <nav class="pills" aria-label="View controls">
+      <button id="theme-toggle" class="pill" type="button" data-i18n-title="ui.theme.title" title="Switch theme (B)">🎃 Atelier</button>
+      <button id="explode-toggle" class="pill" type="button" data-i18n="ui.explode" data-i18n-title="ui.explode.title" title="Exploded blueprint view (E)">Explode (E)</button>
+      <button id="code-toggle" class="pill" type="button" data-i18n-title="ui.code.title" title="Show or hide the code card">Hide Code</button>
+      <span class="pill-sep" aria-hidden="true"></span>
+      <button id="github-btn" class="pill icon-pill" type="button" data-i18n-title="ui.github.title" data-i18n-aria="ui.github.title" title="Import from GitHub">🐙</button>
+      <button id="export-btn" class="pill icon-pill" type="button" data-i18n-title="ui.export.title" data-i18n-aria="ui.export.title" title="Export A4 fold pattern">📄</button>
+      <button id="guide-btn" class="pill icon-pill" type="button" data-i18n-title="ui.guide.title" data-i18n-aria="ui.guide.title" title="Presenter &amp; judge guide (T)">?</button>
+    </nav>
+
+    <aside id="inspector" class="card" aria-label="Code inspector">
+      <div id="presets" class="presets"></div>
+      <div class="card-head">
+        <div id="seal" class="seal" data-grade="S">S</div>
+        <div class="meta">
+          <div id="title" class="title"></div>
+          <div id="subtitle" class="subtitle"></div>
+        </div>
+      </div>
+      <div class="editor">
+        <pre id="code-hl" class="code-layer" aria-hidden="true"></pre>
+        <textarea id="code" class="code-layer" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Source code"></textarea>
+      </div>
+      <div id="because" class="because" hidden></div>
+      <div id="chips" class="chips" role="toolbar" aria-label="DNA modules"></div>
+    </aside>
+
+    <div id="labels" class="labels" aria-hidden="true"></div>
+    <div id="hover-tag" class="hover-tag" hidden></div>
+
+    <footer id="telemetry" class="telemetry">
+      <button id="launch-btn" class="tm-btn tm-launch" type="button" data-i18n-title="ui.launch.title" title="Launch through the 5 gates (Space or Ctrl+Enter)">🚀 Launch <kbd>Space</kbd></button>
+      <span class="tm-grade" data-k="grade">S</span>
+      <span class="tm-score"><span data-k="score">0</span><small>/100</small></span>
+      <span class="tm-sep"></span>
+      <span class="tm-dist" data-i18n-title="ui.tm.dist" title="Flight distance"><span data-k="dist">0</span><small> m</small></span>
+      <span class="tm-clips" data-i18n-title="ui.tm.clips" title="Paperclips (error findings)">📎 <span data-k="clips">0</span></span>
+      <span class="tm-sep"></span>
+      <button id="explode-pill" class="tm-btn" type="button" data-i18n="ui.explode">Explode (E)</button>
+      <span class="tm-ghost">
+        <button id="ghost-btn" class="tm-btn" type="button" data-i18n="ui.ghost" data-i18n-title="ui.ghost.title" title="Save this code's flight as a ghost">⚡ Ghost Diff</button>
+        <span id="ghost-badge" class="ghost-badge" hidden><span data-k="ghost"></span><button id="ghost-clear" type="button" data-i18n-title="ui.ghost.clear" data-i18n-aria="ui.ghost.clear" title="Clear ghost" aria-label="Clear ghost">✕</button></span>
+      </span>
+      <span class="tm-audio">
+        <button id="audio-btn" class="tm-icon" type="button" data-i18n-title="ui.mute.title" title="Mute / unmute (M)" aria-label="Mute">🔊</button>
+        <button id="eq-btn" class="eq" type="button" data-i18n-title="ui.timbre.title" title="Cycle timbre: Music Box / Synth / 8-bit"><span class="eq-bars"><i></i><i></i><i></i><i></i></span><span data-k="timbre">Music Box</span></button>
+      </span>
+    </footer>
+
+    <div id="result" class="result" role="status" hidden>
+      <div class="result-grade" data-k="r-grade">S</div>
+      <div class="result-stats">
+        <div><small data-i18n="ui.result.distance">Distance</small><b data-k="r-dist">0 m</b></div>
+        <div><small data-i18n="ui.result.gates">Gates Passed</small><b data-k="r-gates">0/5</b></div>
+        <div data-k="r-ghost-wrap"><small data-i18n="ui.result.ghost">Ghost Δ</small><b data-k="r-ghost">+0 m</b></div>
+      </div>
+      <div class="result-actions">
+        <button id="result-back" class="tm-btn" type="button" data-i18n="ui.result.back">↩ Back to Workbench</button>
+        <button id="result-replay" class="tm-btn on" type="button" data-i18n="ui.result.replay">⟲ Replay</button>
+      </div>
+    </div>
+    <button id="code-tab" class="code-tab" type="button" data-i18n="ui.codeTab" data-i18n-title="ui.codeTab.title" title="Back to the workbench and code (Esc)">‹ Code</button>
+
+    <div id="fallback" class="fallback" hidden><span data-i18n="ui.fallback">WebGL is unavailable. The DNA engine still runs; the 3D workbench needs a WebGL2 browser.</span></div>
+    <div id="toast" class="toast" role="status" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

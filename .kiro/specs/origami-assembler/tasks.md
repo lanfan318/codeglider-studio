@@ -1,0 +1,21 @@
+# Tasks: Origami assembler (M2)
+
+- [ ] 1. Spine, boundary rings and paper shell
+  - [ ] 1.1 `geometry/spine.ts` keel profile and 13-point V section
+  - [ ] 1.2 `geometry/rings.ts` slots S1–S6 with `requestSplits`
+  - [ ] 1.3 `geometry/shell.ts` double layer + edge strips
+  - [ ] 1.4 `geometry/validate.ts` gap / normal / NaN / degenerate checks
+  - _Requirements: 1_
+- [ ] 2. Nose, tail and canard variants (4 + 4) with dissolve morph
+  - _Requirements: 2.1, 2.3, 5.2_
+- [ ] 3. Wing variants, panels, asymmetry, fractal scallops, tears, flutter (CPU + GLSL)
+  - _Requirements: 2.2, 2.4_
+- [ ] 4. Paper materials and both theme light rigs (`themes.ts`, `quality.ts`)
+  - _Requirements: 3.1, 3.2_
+- [ ] 5. 1024² ink atlas, red pen styles, `InkLine[]`, highlight uniform
+  - _Requirements: 3.3–3.5_
+- [ ] 6. Hardware meshes, anchoring, detach physics, minimal foley
+  - _Requirements: 4_
+- [ ] 7. Stitch assembly animation, explode view with labels, selective bloom, runtime tiering
+  - _Requirements: 5_
+- [ ] 8. Gate: 64 combos × 2 themes valid; budgets met; 16 screenshot goldens; atlas redraw ≤ 12 ms

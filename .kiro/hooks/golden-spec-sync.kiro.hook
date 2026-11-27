@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "name": "Golden Spec Sync",
+  "description": "After the DNA engine or presets change, re-run the engine suites and keep the rubric, the dna-engine spec and the tests in sync so scores never drift silently.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": [
+      "src/analysis/**/*.ts",
+      "src/spec/**/*.ts",
+      "src/presets/**/*.ts"
+    ]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "The DNA engine changed. 1) Run `npm run typecheck` and `npm test`. 2) If tests/presets.test.ts or tests/dna.test.ts fail, list the affected rule IDs and presets, then decide using .kiro/steering/code-standards-rubric.md whether this is an intended rule change or a regression. Regression: fix the code, never weaken the test. Intended change: update .kiro/steering/code-standards-rubric.md and .kiro/specs/dna-engine/design.md in the same change and state the reason. Adjust samples to hit rules; never bend rules to fit samples. 3) Confirm the honesty property still holds: `# @glider` directives must not change scores, grade, gates, seed or base (tests/directives.test.ts). 4) Confirm src/analysis, src/spec and src/presets still import nothing from three, the DOM or Web Audio."
+  }
+}

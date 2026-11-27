@@ -25,11 +25,19 @@ describe('Flight Academy 6-stage campaign', () => {
   it.each(MISSIONS.map((m) => [m.step, m.id, m] as const))(
     'Stage %i (%s): starter earns 0 stars, anti-cheat blocks empty/dummy code, reference solution earns 3★',
     (_step, _id, mission) => {
-      // 1. Starter code must NOT pass on its own (0 stars) and must fail at least one pre-flight check.
+      // 1. Starter code must NOT pass on its own (0 stars), must NEVER pass all 5 gates, and Stage 6 must crash outright!
       const starter = buildSpecWithFacts(mission.starterCode, { language: mission.language });
       const starterTrack = simulateFlight(starter.spec);
       const starterEval = mission.evaluate(mission.starterCode, starter.facts, starter.spec, starterTrack);
       expect(starterEval.stars).toBe(0);
+      expect(starterTrack.gatesPassed).toBeLessThan(5);
+      expect(['B', 'C', 'D', 'F']).toContain(starter.spec.grade);
+      if (mission.step === 1) expect(starterTrack.gatesPassed).toBeLessThanOrEqual(3);
+      if (mission.step === 6) {
+        expect(starter.spec.grade).toBe('F');
+        expect(starterTrack.crashed).toBe(true);
+        expect(starterTrack.gatesPassed).toBe(0);
+      }
       expect(starterEval.checks.every((c) => c.passed)).toBe(false);
 
       // 2. Anti-cheat: deleting everything or writing a 2-line stub must fail contractPassed and earn 0 stars.

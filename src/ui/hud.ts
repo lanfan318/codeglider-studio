@@ -163,7 +163,9 @@ export class Hud {
               ? t('mission.ui.clear3', { step: m.step })
               : ev.stars >= 1
                 ? t('mission.ui.clear', { step: m.step, stars: ev.stars })
-                : t('mission.ui.notYet', { step: m.step });
+                : r.gatesPassed === 5 && !r.crashed
+                  ? t('mission.ui.notYetGates5', { step: m.step })
+                  : t('mission.ui.notYet', { step: m.step, gates: r.gatesPassed });
           const goals = ev.starTargetsKey
             .map((k, idx) => `<li class="${idx + 1 <= ev.stars ? 'done' : ''}"><span>${'★'.repeat(idx + 1)}</span> ${fmtTip(t(k))}</li>`)
             .join('');

@@ -32,6 +32,10 @@ function isDigit(c: number): boolean {
   return c >= 48 && c <= 57;
 }
 
+function isPyStringPrefix(c: number): boolean {
+  return c === 114 || c === 82 || c === 98 || c === 66 || c === 117 || c === 85 || c === 102 || c === 70;
+}
+
 export function lex(src: string, lang: Language): LexResult {
   const py = lang === 'python';
   const tokens: Token[] = [];
@@ -155,7 +159,10 @@ export function lex(src: string, lang: Language): LexResult {
     // Python strings (with optional r/b/u/f prefixes)
     if (py) {
       let p = i;
-      while (p < n && p - i < 2 && /[rRbBuUfF]/.test(src[p]!)) p++;
+      if (c !== 34 && c !== 39 && isPyStringPrefix(c)) {
+        p++;
+        if (p < n && isPyStringPrefix(src.charCodeAt(p))) p++;
+      }
       const q = src[p];
       if ((q === '"' || q === "'") && (p === i || !isIdentPart(src.charCodeAt(i - 1) || 32))) {
         const prefix = src.slice(i, p).toLowerCase();

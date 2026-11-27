@@ -198,7 +198,7 @@ class Ribbon {
           float lines = smoothstep(0.42, 0.5, abs(fract(v * 5.0) - 0.5));
           float body = mix(edge * silk, 0.12 * edge + 0.95 * lines, uStaff);
           vec3 col = mix(uA, uB, u) * (0.85 + 0.5 * uStaff);
-          gl_FragColor = vec4(col, along * body * uOpacity * 0.55);
+          gl_FragColor = vec4(col, along * body * uOpacity * 0.42);
         }`,
       transparent: true,
       depthWrite: false,
@@ -486,16 +486,17 @@ export class TrailFx {
   }
 
   private halo(a: FxAnchors): void {
-    const gold = new MeshBasicMaterial({ color: new Color('#e6b84f').multiplyScalar(1.4), transparent: true, opacity: 0.8, blending: AdditiveBlending, depthWrite: false, toneMapped: false });
+    // Refined armillary-sphere orbital filaments (soft antique gold, never blinding white).
+    const gold = new MeshBasicMaterial({ color: new Color('#e6b84f').multiplyScalar(0.88), transparent: true, opacity: 0.48, blending: AdditiveBlending, depthWrite: false, toneMapped: false });
     this.disposables.push(gold);
     const rings: Mesh[] = [];
     const defs: [number, number, number][] = [
-      [0.72, 1.25, 0.2],
-      [0.86, 1.05, -0.5],
-      [0.6, 1.5, 0.9],
+      [0.62, 1.25, 0.22],
+      [0.74, 1.02, -0.48],
+      [0.5, 1.48, 0.88],
     ];
     for (const [r, tx, tz] of defs) {
-      const g = new TorusGeometry(r, 0.0028, 6, 160);
+      const g = new TorusGeometry(r, 0.002, 6, 160);
       const m = new Mesh(g, gold);
       m.rotation.set(tx, 0, tz);
       m.position.set(0, 0.02, -0.12);
@@ -504,37 +505,39 @@ export class TrailFx {
       rings.push(m);
       this.disposables.push(g);
     }
-    const orb = new IcosahedronGeometry(0.012, 1);
-    const orbMat = new MeshBasicMaterial({ color: new Color('#ffd98a').multiplyScalar(2.4), toneMapped: false });
+    const orb = new IcosahedronGeometry(0.009, 1);
+    const orbMat = new MeshBasicMaterial({ color: new Color('#ffd98a').multiplyScalar(1.65), toneMapped: false });
     const orbs = new InstancedMesh(orb, orbMat, 6);
     orbs.instanceMatrix.setUsage(DynamicDrawUsage);
     glow(orbs);
     this.group.add(orbs);
     this.disposables.push(orb, orbMat);
-    // Starlight.
-    const N = 260;
+    // Delicate starlight dust.
+    const N = 200;
     const star = makePoints(N, blobTexture('rgba(255,236,190,1)', 'rgba(255,236,190,0)'), 1, true);
     const rng = mulberry32(77);
     const base: [number, number, number, number][] = [];
     for (let i = 0; i < N; i++) {
       const th = rng() * Math.PI * 2;
       const ph = Math.acos(2 * rng() - 1);
-      const r = 0.9 + rng() * 1.6;
-      base.push([r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph) * 0.6, r * Math.sin(ph) * Math.sin(th) - 0.3, rng() * 10]);
+      const r = 0.85 + rng() * 1.5;
+      base.push([r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph) * 0.55, r * Math.sin(ph) * Math.sin(th) - 0.3, rng() * 10]);
     }
     glow(star.points);
     this.group.add(star.points);
     this.disposables.push(star.points.geometry, star.mat);
-    // Floating formulas.
+    // Floating formulas framed cleanly in negative space.
     const formulas = ['𝓕(n) = 2𝓕(n−1) + 1', 'D = log 3 / log 2 ≈ 1.585', 'lim Aₙ = A∞'];
     const fpos: [number, number, number][] = [
-      [-0.85, 0.42, -0.5],
-      [0.9, -0.12, -0.2],
-      [0.55, 0.5, -0.9],
+      [-0.75, 0.42, -0.55],
+      [0.68, -0.18, -0.25],
+      [0.48, 0.46, -0.85],
     ];
     formulas.forEach((f, i) => {
-      const s = textSprite(f, '#e6c27a');
+      const s = textSprite(f, '#e8ca88');
       if (!s) return;
+      s.material.opacity = 0.62;
+      s.scale.set(0.52, 0.098, 1);
       s.position.set(...fpos[i]!);
       this.group.add(s);
       this.disposables.push(s.material, s.material.map!);
@@ -557,8 +560,8 @@ export class TrailFx {
       for (let i = 0; i < N; i++) {
         const b = base[i]!;
         star.pos.set([b[0], b[1], b[2]], i * 3);
-        star.size[i] = 0.018 + 0.016 * (0.5 + 0.5 * Math.sin(t * (1.5 + (i % 5) * 0.4) + b[3]));
-        star.alpha[i] = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.1 + b[3] * 3));
+        star.size[i] = 0.013 + 0.012 * (0.5 + 0.5 * Math.sin(t * (1.5 + (i % 5) * 0.4) + b[3]));
+        star.alpha[i] = 0.28 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.1 + b[3] * 3));
       }
       star.points.geometry.attributes.position!.needsUpdate = true;
       star.points.geometry.attributes.aSize!.needsUpdate = true;
@@ -568,17 +571,18 @@ export class TrailFx {
   }
 
   private glitch(a: FxAnchors): void {
+    // Crisp, restrained glitch shards + layered soft charcoal smoke (no floating pink toothpicks).
     const plane = new PlaneGeometry(1, 1);
-    const mat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
-    const N = 26;
+    const mat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const N = 16;
     const streaks = new InstancedMesh(plane, mat, N);
     streaks.instanceMatrix.setUsage(DynamicDrawUsage);
     streaks.frustumCulled = false;
     glow(streaks);
     this.group.add(streaks);
     this.disposables.push(plane, mat);
-    const smokeTex = blobTexture('rgba(46,48,56,0.85)', 'rgba(46,48,56,0)');
-    const S = 44;
+    const smokeTex = blobTexture('rgba(38,40,48,0.72)', 'rgba(38,40,48,0)');
+    const S = 54;
     const smoke = makePoints(S, smokeTex, 1, false);
     smoke.points.renderOrder = 2;
     this.group.add(smoke.points);
@@ -589,27 +593,27 @@ export class TrailFx {
     const sc = new Vector3();
     const c = new Color();
     this.updaters.push((t) => {
-      const frame = Math.floor(t * 12);
+      const frame = Math.floor(t * 10);
       for (let i = 0; i < N; i++) {
-        const on = hash(frame * 31 + i) > 0.35;
-        const len = 0.15 + hash(i * 7 + frame) * 0.6;
-        const z = a.tail.z - 0.2 - hash(i * 3) * 1.4 - len / 2;
-        const x = (hash(i * 5) - 0.5) * 0.9 + (hash(frame + i) - 0.5) * 0.04;
-        const y = a.tail.y - 0.08 + (hash(i * 11) - 0.5) * 0.35;
-        m4.compose(new Vector3(x, y, z), q, sc.set(len, 0.004 + 0.006 * hash(i + 2), 1));
+        const on = hash(frame * 31 + i) > 0.45;
+        const len = 0.08 + hash(i * 7 + frame) * 0.24;
+        const z = a.tail.z - 0.12 - hash(i * 3) * 0.95 - len / 2;
+        const x = (hash(i * 5) - 0.5) * 0.48 + (hash(frame + i) - 0.5) * 0.03;
+        const y = a.tail.y - 0.04 + (hash(i * 11) - 0.5) * 0.22;
+        m4.compose(new Vector3(x, y, z), q, sc.set(len, 0.0022 + 0.0028 * hash(i + 2), 1));
         streaks.setMatrixAt(i, m4);
-        streaks.setColorAt(i, c.set(i % 4 === 0 ? '#ff5a6e' : '#c8102e').multiplyScalar(on ? 1.8 : 0));
+        streaks.setColorAt(i, c.set(i % 4 === 0 ? '#ff6a7a' : '#d62845').multiplyScalar(on ? 1.15 : 0));
       }
       streaks.instanceMatrix.needsUpdate = true;
       if (streaks.instanceColor) streaks.instanceColor.needsUpdate = true;
       for (let i = 0; i < S; i++) {
-        const u = (t * 0.32 + i / S) % 1;
-        const z = a.tail.z - 0.05 - u * 1.7;
-        const x = a.tail.x + Math.sin(i * 2.3 + t * 0.4) * 0.25 * u;
-        const y = a.tail.y - 0.02 + u * 0.28 + Math.sin(i + t) * 0.03 * u;
+        const u = (t * 0.28 + i / S) % 1;
+        const z = a.tail.z - 0.04 - u * 1.55;
+        const x = a.tail.x + Math.sin(i * 2.3 + t * 0.5) * 0.22 * u;
+        const y = a.tail.y - 0.02 + u * 0.26 + Math.cos(i * 1.7 + t) * 0.03 * u;
         smoke.pos.set([x, y, z], i * 3);
-        smoke.size[i] = 0.08 + u * 0.55;
-        smoke.alpha[i] = Math.min(1, u * 8) * (1 - u) * 0.75;
+        smoke.size[i] = 0.07 + u * 0.48;
+        smoke.alpha[i] = Math.min(1, u * 7) * (1 - u) * 0.62;
       }
       smoke.points.geometry.attributes.position!.needsUpdate = true;
       smoke.points.geometry.attributes.aSize!.needsUpdate = true;

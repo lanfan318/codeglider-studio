@@ -100,6 +100,23 @@ interface GateView {
   fork: Group;
 }
 
+let BOKEH_TEX: CanvasTexture | null = null;
+function bokehTexture(): CanvasTexture {
+  if (BOKEH_TEX) return BOKEH_TEX;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.4, 'rgba(255,248,228,0.75)');
+  grad.addColorStop(1, 'rgba(255,248,228,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  BOKEH_TEX = new CanvasTexture(c);
+  BOKEH_TEX.colorSpace = SRGBColorSpace;
+  return BOKEH_TEX;
+}
+
 function buildGate(index: number): GateView {
   const r = GATE_RADIUS;
   const root = new Group();
@@ -137,7 +154,7 @@ function buildGate(index: number): GateView {
   ripple.visible = false;
   const sparkGeo = new BufferGeometry();
   sparkGeo.setAttribute('position', new BufferAttribute(new Float32Array(SPARKS * 3), 3).setUsage(DynamicDrawUsage));
-  const sparks = glow(new Points(sparkGeo, new PointsMaterial({ color: '#ffe3a0', size: 0.05, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending, toneMapped: false })));
+  const sparks = glow(new Points(sparkGeo, new PointsMaterial({ map: bokehTexture(), color: '#ffe3a0', size: 0.07, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending, toneMapped: false })));
   sparks.frustumCulled = false;
   sparks.visible = false;
   const sparkDirs = new Float32Array(SPARKS * 3);
@@ -328,7 +345,7 @@ export class FlightCourse {
         const z = -1.5 + u * 25;
         const x = -1.75 + 0.35 * Math.sin(z * 0.32 + 0.6) + 0.12 * Math.sin(z * 0.9);
         const y = yBase + 0.08 * Math.sin(z * 0.45 + l * 0.2);
-        const w = 0.012;
+        const w = 0.0055;
         pos.push(x, y - w, z, x, y + w, z);
         uv.push(u, 0, u, 1);
         au.push(u, u);
@@ -347,7 +364,7 @@ export class FlightCourse {
     this.staffMat = new ShaderMaterial({
       vertexShader: STAFF_VERT,
       fragmentShader: STAFF_FRAG,
-      uniforms: { uColor: { value: new Color('#ffcf7a') }, uTime: { value: 0 }, uOpacity: { value: 0.5 } },
+      uniforms: { uColor: { value: new Color('#ffcf7a') }, uTime: { value: 0 }, uOpacity: { value: 0.16 } },
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
@@ -357,11 +374,11 @@ export class FlightCourse {
     this.staff = glow(new Mesh(mergeGeometries(staffGeos)!, this.staffMat));
     this.staff.frustumCulled = false;
     this.group.add(this.staff);
-    // Note particles drifting along the staff lines.
+    // Soft bokeh note orbs drifting along the staff lines.
     this.notePos = new Float32Array(40 * 3);
     const ng = new BufferGeometry();
     ng.setAttribute('position', new BufferAttribute(this.notePos, 3).setUsage(DynamicDrawUsage));
-    this.notes = glow(new Points(ng, new PointsMaterial({ color: '#ffe0a0', size: 0.06, transparent: true, opacity: 0.85, depthWrite: false, blending: AdditiveBlending, toneMapped: false })));
+    this.notes = glow(new Points(ng, new PointsMaterial({ map: bokehTexture(), color: '#ffe0a0', size: 0.075, transparent: true, opacity: 0.6, depthWrite: false, blending: AdditiveBlending, toneMapped: false })));
     this.notes.frustumCulled = false;
     this.group.add(this.notes);
 
@@ -462,7 +479,7 @@ export class FlightCourse {
     this.monumentSide.visible = mon;
     (this.floor.material as MeshStandardMaterial).color.set(mon ? '#7d6491' : '#0d1626');
     this.staffMat.uniforms.uColor!.value.set(mon ? '#fff0d8' : '#ffcf7a');
-    this.staffMat.uniforms.uOpacity!.value = mon ? 0.55 : 0.5;
+    this.staffMat.uniforms.uOpacity!.value = mon ? 0.2 : 0.16;
     (this.notes.material as PointsMaterial).color.set(mon ? '#fff4e0' : '#ffe0a0');
     this.trailMat.uniforms.uColor!.value.set(mon ? '#ff9a7a' : '#5fa8ff');
     this.trailMat.uniforms.uHead!.value.set(mon ? '#ffc2a8' : '#a8dcff');
@@ -574,6 +591,10 @@ export class FlightCourse {
    */
   update(flightT: number, t: number, camera: PerspectiveCamera, plane: Vector3 | null, reducedMotion: boolean): void {
     this.staffMat.uniforms.uTime!.value = t;
+    // Whisper-soft staff threads on the workbench; lift gently to life during flight.
+    const flying = flightT >= 0;
+    this.staffMat.uniforms.uOpacity!.value = flying ? (this.theme === 'monument' ? 0.42 : 0.36) : this.theme === 'monument' ? 0.16 : 0.14;
+    (this.notes.material as PointsMaterial).opacity = flying ? 0.72 : 0.38;
     // Notes drifting along the staff.
     for (let i = 0; i < 40; i++) {
       const l = i % 5;

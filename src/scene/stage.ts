@@ -3,6 +3,7 @@
 // `monument` (indigo-to-coral sky, pastel arches, ivory plinth). Rules: visual-craft.md 8-12, 16.
 import {
   ACESFilmicToneMapping,
+  AdditiveBlending,
   BackSide,
   BufferAttribute,
   BufferGeometry,
@@ -11,6 +12,7 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  DynamicDrawUsage,
   FogExp2,
   Group,
   HalfFloatType,
@@ -28,6 +30,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
+  Points,
   PointsMaterial,
   Quaternion,
   Scene,
@@ -102,11 +105,74 @@ function radialAlpha(): CanvasTexture {
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(128, 128, 8, 128, 128, 128);
   grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.3, '#ffffff');
+  grad.addColorStop(0.32, '#ffffff');
   grad.addColorStop(1, '#000000');
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
   return new CanvasTexture(c);
+}
+
+/** Subtle brass wind-tunnel compass inlay painted onto the Atelier floor. */
+function atelierFloorTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1024;
+  const g = c.getContext('2d')!;
+  const cx = 512;
+  const cy = 512;
+  const bg = g.createRadialGradient(cx, cy, 20, cx, cy, 512);
+  bg.addColorStop(0, '#13223b');
+  bg.addColorStop(0.45, '#0c1629');
+  bg.addColorStop(1, '#070e1c');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 1024, 1024);
+
+  g.strokeStyle = 'rgba(208, 168, 78, 0.22)';
+  g.lineWidth = 1.4;
+  for (const r of [64, 128, 204, 290, 386]) {
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.strokeStyle = 'rgba(130, 185, 255, 0.11)';
+  g.lineWidth = 1;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const r0 = i % 2 === 0 ? 64 : 128;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * 386, cy + Math.sin(a) * 386);
+    g.stroke();
+  }
+  // Fine degree ticks on the outer calibration ring.
+  g.strokeStyle = 'rgba(230, 188, 96, 0.26)';
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const len = i % 6 === 0 ? 14 : 6;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * (290 - len), cy + Math.sin(a) * (290 - len));
+    g.lineTo(cx + Math.cos(a) * 290, cy + Math.sin(a) * 290);
+    g.stroke();
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+/** Soft circular bokeh dot for atmospheric dust motes. */
+function moteTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,248,232,0.75)');
+  grad.addColorStop(0.7, 'rgba(255,236,204,0.18)');
+  grad.addColorStop(1, 'rgba(255,236,204,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
 }
 
 const SKY_VERT = /* glsl */ `
@@ -119,41 +185,106 @@ const SKY_VERT = /* glsl */ `
 
 const SKY_FRAG = /* glsl */ `
   uniform float uMode;
+  uniform float uTime;
   uniform vec3 uA0; uniform vec3 uA1; uniform vec3 uA2;
   uniform vec3 uB0; uniform vec3 uB1; uniform vec3 uB2; uniform vec3 uB3;
   uniform vec3 uBrass; uniform vec3 uCenter;
   varying vec3 vDir;
+
   float ring(float x, float r, float w) { return smoothstep(w, 0.0, abs(x - r)); }
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float s = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      s += a * vnoise(p);
+      p = p * 2.03 + vec2(11.3, 7.1);
+      a *= 0.5;
+    }
+    return s;
+  }
+
   void main() {
     vec3 d = normalize(vDir);
-    // Theme A: Prussian blue dome, glow behind the glider, Da Vinci compass rings.
+
+    // ---- Theme A: Prussian observatory dome + soft nebula haze + subtle stars + Da Vinci astrolabe.
     vec3 c = normalize(uCenter);
     float th = acos(clamp(dot(d, c), -1.0, 1.0));
     vec3 u = normalize(cross(c, vec3(0.0, 1.0, 0.0)));
     vec3 v = cross(u, c);
     float ph = atan(dot(d, v), dot(d, u));
-    vec3 a = mix(uA2, uA1, smoothstep(0.0, 0.75, th));
-    a = mix(a, uA0, smoothstep(0.6, 1.6, th));
+    vec3 a = mix(uA2, uA1, smoothstep(0.0, 0.72, th));
+    a = mix(a, uA0, smoothstep(0.55, 1.55, th));
+    // Subtle celestial mist & golden horizon glow.
+    vec2 skyUv = vec2(atan(d.x, d.z) * 1.4, d.y * 3.2);
+    float neb = fbm(skyUv + vec2(0.04 * sin(uTime * 0.08), 0.0));
+    a += mix(vec3(0.05, 0.12, 0.25), vec3(0.18, 0.14, 0.08), smoothstep(0.45, 0.8, neb)) * smoothstep(-0.1, 0.55, d.y) * 0.28;
+    float horizonWarm = exp(-abs(d.y + 0.04) * 11.0) * 0.14;
+    a += vec3(0.45, 0.34, 0.18) * horizonWarm;
+    // Delicate pinpoint stars in upper dome.
+    vec2 starGrid = floor(vec2(atan(d.x, d.z) * 42.0, asin(clamp(d.y, -1.0, 1.0)) * 42.0));
+    vec2 starLocal = fract(vec2(atan(d.x, d.z) * 42.0, asin(clamp(d.y, -1.0, 1.0)) * 42.0)) - 0.5;
+    float starRnd = hash21(starGrid);
+    float starMask = step(0.955, starRnd) * smoothstep(0.02, 0.28, d.y);
+    float twinkle = 0.65 + 0.35 * sin(uTime * (1.2 + starRnd * 3.0) + starRnd * 31.4);
+    float starDot = smoothstep(0.22, 0.02, length(starLocal)) * starMask * twinkle;
+    a += mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.9, 0.68), fract(starRnd * 17.3)) * starDot * 0.65;
+    // Understated astrolabe hairlines.
     float lines = 0.0;
-    lines += ring(th, 0.16, 0.0016) + ring(th, 0.29, 0.0014) + ring(th, 0.3, 0.0009);
-    lines += ring(th, 0.46, 0.0014) + ring(th, 0.64, 0.0018) * 0.8 + ring(th, 0.88, 0.0016) * 0.6;
-    float spokes = smoothstep(0.985, 1.0, cos(ph * 12.0)) * smoothstep(0.12, 0.2, th) * smoothstep(0.66, 0.5, th);
-    float ticks = smoothstep(0.93, 1.0, cos(ph * 72.0)) * smoothstep(0.61, 0.635, th) * smoothstep(0.67, 0.645, th);
-    float diag = smoothstep(0.0025, 0.0, abs(dot(d, normalize(u + v)))) * smoothstep(0.9, 0.3, th);
-    diag += smoothstep(0.0025, 0.0, abs(dot(d, normalize(u - v)))) * smoothstep(0.9, 0.3, th);
-    float sq = smoothstep(0.003, 0.0, abs(max(abs(dot(d, u)), abs(dot(d, v))) - 0.33)) * step(th, 0.9);
-    vec3 colA = a + uBrass * (lines * 0.22 + spokes * 0.12 + ticks * 0.18 + diag * 0.08 + sq * 0.1);
-    // Theme B: Monument Valley twilight dome (indigo zenith -> mauve -> coral horizon -> peach glow), with a
-    // dusky rose floor band below the glow so the ivory glider never sits on a pale cream wash.
+    lines += ring(th, 0.16, 0.0014) + ring(th, 0.29, 0.0012) + ring(th, 0.305, 0.0008);
+    lines += ring(th, 0.46, 0.0013) + ring(th, 0.64, 0.0016) * 0.75 + ring(th, 0.88, 0.0014) * 0.5;
+    float spokes = smoothstep(0.988, 1.0, cos(ph * 12.0)) * smoothstep(0.14, 0.22, th) * smoothstep(0.66, 0.48, th);
+    float ticks = smoothstep(0.94, 1.0, cos(ph * 72.0)) * smoothstep(0.615, 0.635, th) * smoothstep(0.665, 0.645, th);
+    float diag = smoothstep(0.002, 0.0, abs(dot(d, normalize(u + v)))) * smoothstep(0.88, 0.32, th);
+    diag += smoothstep(0.002, 0.0, abs(dot(d, normalize(u - v)))) * smoothstep(0.88, 0.32, th);
+    vec3 colA = a + uBrass * (lines * 0.15 + spokes * 0.08 + ticks * 0.12 + diag * 0.05);
+
+    // ---- Theme B: Monument Valley twilight — pastel clouds, soft sunlit mist, distant mountain ridges.
     float h = d.y;
-    vec3 below = mix(uB1, uB2, 0.42);
-    vec3 b = mix(below, uB3, smoothstep(-0.32, -0.06, h));
-    b = mix(b, uB2, smoothstep(-0.05, 0.03, h));
-    b = mix(b, uB1, smoothstep(0.03, 0.22, h));
-    b = mix(b, uB0, smoothstep(0.18, 0.62, h));
-    vec3 sunDir = normalize(vec3(0.55, 0.1, -1.0));
-    float sun = pow(max(0.0, dot(d, sunDir)), 220.0) * 1.2 + pow(max(0.0, dot(d, sunDir)), 8.0) * 0.18;
-    vec3 colB = b + vec3(1.0, 0.86, 0.66) * sun;
+    vec3 below = mix(uB1, uB2, 0.46);
+    vec3 b = mix(below, uB3, smoothstep(-0.32, -0.05, h));
+    b = mix(b, uB2, smoothstep(-0.04, 0.04, h));
+    b = mix(b, uB1, smoothstep(0.04, 0.24, h));
+    b = mix(b, uB0, smoothstep(0.20, 0.65, h));
+    // Layered dreamy clouds above the horizon.
+    float az = atan(d.x, -d.z);
+    vec2 cloudUv = vec2(az * 1.9 + uTime * 0.008, h * 9.0);
+    float cl = fbm(cloudUv);
+    float cloudBand = smoothstep(0.01, 0.12, h) * smoothstep(0.46, 0.18, h);
+    float cloudShape = smoothstep(0.46, 0.78, cl) * cloudBand;
+    vec3 cloudCol = mix(vec3(0.99, 0.85, 0.76), vec3(0.96, 0.91, 0.95), smoothstep(0.06, 0.28, h));
+    b = mix(b, cloudCol, cloudShape * 0.36);
+    // Soft sun halo & crescent disk.
+    vec3 sunDir = normalize(vec3(0.52, 0.13, -1.0));
+    float sDot = max(0.0, dot(d, sunDir));
+    float sunDisk = smoothstep(0.9978, 0.9988, sDot) * 0.95;
+    float sunGlow = pow(sDot, 28.0) * 0.35 + pow(sDot, 5.0) * 0.14;
+    b += vec3(1.0, 0.9, 0.74) * (sunDisk + sunGlow);
+    // Distant silhouetted mesa ridges along the horizon for depth.
+    float ridge1 = 0.018 + 0.032 * fbm(vec2(az * 2.6 + 1.4, 0.5));
+    float ridge2 = -0.005 + 0.022 * fbm(vec2(az * 4.4 + 6.2, 1.8));
+    float m1 = smoothstep(ridge1 + 0.004, ridge1 - 0.003, h) * smoothstep(-0.14, -0.02, h);
+    float m2 = smoothstep(ridge2 + 0.004, ridge2 - 0.003, h) * smoothstep(-0.16, -0.03, h);
+    b = mix(b, mix(uB1, uB2, 0.32), m1 * 0.34);
+    b = mix(b, mix(uB0, uB1, 0.55), m2 * 0.42);
+    // Delicate upper-sky twilight stars.
+    float monStar = starDot * smoothstep(0.24, 0.55, h) * 0.32;
+    vec3 colB = b + vec3(1.0, 0.95, 0.88) * monStar;
+
     gl_FragColor = vec4(mix(colA, colB, uMode), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -187,7 +318,11 @@ export class Stage {
   private readonly hemi = new HemisphereLight();
   private readonly sky: Mesh;
   private readonly floor: Mesh;
+  private readonly atelierFloorTex: CanvasTexture;
   private readonly grid: LineSegments;
+  private readonly motes: Points;
+  private readonly motePos: Float32Array;
+  private readonly moteBase: { x: number; y: number; z: number; sp: number; ph: number }[] = [];
   private readonly atelierProps = new Group();
   private readonly monumentProps = new Group();
   private readonly shadow: Mesh;
@@ -272,6 +407,7 @@ export class Stage {
         depthWrite: false,
         uniforms: {
           uMode: { value: 0 },
+          uTime: { value: 0 },
           uA0: { value: new Color() },
           uA1: { value: new Color() },
           uA2: { value: new Color() },
@@ -288,21 +424,53 @@ export class Stage {
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
 
-    // Floor + CAD grid (grid visible in monument only).
-    this.floor = new Mesh(new CircleGeometry(14, 96), new MeshStandardMaterial({ color: '#0d1626', roughness: 0.82, metalness: 0.15, transparent: true, alphaMap: radialAlpha() }));
+    // Floor + CAD grid (brass compass inlay in atelier; serene architectural lattice in monument).
+    this.atelierFloorTex = atelierFloorTexture();
+    this.floor = new Mesh(new CircleGeometry(14, 96), new MeshStandardMaterial({ color: '#ffffff', map: this.atelierFloorTex, roughness: 0.78, metalness: 0.18, transparent: true, alphaMap: radialAlpha() }));
     this.floor.renderOrder = -1;
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.position.y = FLOOR_Y;
     this.scene.add(this.floor);
     const gridPts: number[] = [];
-    for (let i = -24; i <= 24; i++) {
-      gridPts.push(i * 0.25, 0, -6, i * 0.25, 0, 6, -6, 0, i * 0.25, 6, 0, i * 0.25);
+    for (let i = -16; i <= 16; i++) {
+      gridPts.push(i * 0.42, 0, -6.72, i * 0.42, 0, 6.72, -6.72, 0, i * 0.42, 6.72, 0, i * 0.42);
     }
     const gridGeo = new BufferGeometry();
     gridGeo.setAttribute('position', new BufferAttribute(new Float32Array(gridPts), 3));
-    this.grid = new LineSegments(gridGeo, new LineBasicMaterial({ color: '#2d6cdf', transparent: true, opacity: 0.25 }));
+    this.grid = new LineSegments(gridGeo, new LineBasicMaterial({ color: '#fbe1bc', transparent: true, opacity: 0.14 }));
     this.grid.position.y = FLOOR_Y + 0.001;
     this.scene.add(this.grid);
+
+    // Atmospheric drifting wind-tunnel motes (soft bokeh dots, deterministic in time).
+    const moteCount = 130;
+    this.motePos = new Float32Array(moteCount * 3);
+    const mrng = mulberry32(4242);
+    for (let i = 0; i < moteCount; i++) {
+      this.moteBase.push({
+        x: (mrng() - 0.5) * 7.6,
+        y: FLOOR_Y + 0.15 + mrng() * 2.5,
+        z: -4.2 + mrng() * 7.2,
+        sp: 0.18 + mrng() * 0.28,
+        ph: mrng() * Math.PI * 2,
+      });
+    }
+    const moteGeo = new BufferGeometry();
+    moteGeo.setAttribute('position', new BufferAttribute(this.motePos, 3).setUsage(DynamicDrawUsage));
+    this.motes = new Points(
+      moteGeo,
+      new PointsMaterial({
+        map: moteTexture(),
+        color: '#ffe0a8',
+        size: 0.042,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        sizeAttenuation: true,
+      }),
+    );
+    this.motes.frustumCulled = false;
+    this.scene.add(this.motes);
 
     // Contact shadow (silhouette drawn by setShadowFromTriangles).
     this.shadowCanvas = document.createElement('canvas');
@@ -378,15 +546,15 @@ export class Stage {
     toroid.rotation.x = Math.PI / 2;
     toroid.position.copy(this.coilTop);
     this.atelierProps.add(toroid);
-    // Two distant tuning-fork ring gates.
+    // Two distant tuning-fork ring gates with delicate golden filaments.
     const gateDefs: [Vector3, number, number][] = [
-      [new Vector3(-6.0, -0.05, -4.3), 0.72, 0.91],
-      [new Vector3(-4.1, 0.05, -9.6), 0.8, 0.45],
+      [new Vector3(-6.2, -0.02, -4.8), 0.68, 0.91],
+      [new Vector3(-4.0, 0.08, -10.2), 0.78, 0.45],
     ];
     for (const [pos, r, yaw] of gateDefs) {
       const g = new Group();
-      const ring = new Mesh(new TorusGeometry(r, 0.032, 16, 96), brass);
-      const inner = new Mesh(new TorusGeometry(r - 0.045, 0.006, 8, 128), new MeshBasicMaterial({ color: new Color('#ffcf7a').multiplyScalar(1.6), toneMapped: false }));
+      const ring = new Mesh(new TorusGeometry(r, 0.026, 16, 96), brass);
+      const inner = new Mesh(new TorusGeometry(r - 0.038, 0.0045, 8, 128), new MeshBasicMaterial({ color: new Color('#ffcf7a').multiplyScalar(1.18), toneMapped: false }));
       glow(inner);
       this.gateRings.push(inner);
       const fork: BufferGeometry[] = [];
@@ -411,7 +579,8 @@ export class Stage {
   private buildMonumentProps(): void {
     const parts: BufferGeometry[] = [];
     const rng = mulberry32(2024);
-    const colors = ['#e98a7a', '#9b7fc9', '#f2b872', '#5f8fd0', '#e46f8e', '#5fc0b0'];
+    const colors = ['#e99282', '#a084cc', '#f3bf7d', '#6d9ad6', '#e67d9a', '#6cc5b5'];
+    const cream = '#f7e9d8';
     const colored = (g: BufferGeometry, hex: string): BufferGeometry => {
       const c = new Color(hex);
       const n = g.attributes.position!.count;
@@ -421,51 +590,82 @@ export class Stage {
       return g.index ? g.toNonIndexed() : g;
     };
     const arch = (x: number, z: number, w: number, h: number, yaw: number, hex: string): void => {
-      const pillarW = w * 0.22;
-      const geos: BufferGeometry[] = [];
+      const pillarW = w * 0.2;
+      const geos: [BufferGeometry, string][] = [];
       for (const s of [-1, 1]) {
         const p = new BoxGeometry(pillarW, h, pillarW);
         p.translate((s * (w - pillarW)) / 2, FLOOR_Y + h / 2, 0);
-        geos.push(p);
+        geos.push([p, hex]);
+        // Stepped plinth base under each pillar.
+        const base = new BoxGeometry(pillarW * 1.45, 0.14, pillarW * 1.45);
+        base.translate((s * (w - pillarW)) / 2, FLOOR_Y + 0.07, 0);
+        geos.push([base, cream]);
       }
-      const top = new TorusGeometry((w - pillarW) / 2, pillarW / 2, 8, 24, Math.PI);
+      const top = new TorusGeometry((w - pillarW) / 2, pillarW / 2, 8, 28, Math.PI);
       top.translate(0, FLOOR_Y + h, 0);
-      geos.push(top);
-      const cap = new BoxGeometry(w * 1.1, pillarW * 0.5, pillarW * 1.2);
-      cap.translate(0, FLOOR_Y + h + (w - pillarW) / 2 + pillarW * 0.5, 0);
-      geos.push(cap);
+      geos.push([top, hex]);
+      const cap = new BoxGeometry(w * 1.14, pillarW * 0.42, pillarW * 1.25);
+      cap.translate(0, FLOOR_Y + h + (w - pillarW) / 2 + pillarW * 0.44, 0);
+      geos.push([cap, cream]);
+      // Spire finial centered atop the arch.
+      const finial = new CylinderGeometry(0, pillarW * 0.55, pillarW * 1.6, 4);
+      finial.rotateY(Math.PI / 4);
+      finial.translate(0, FLOOR_Y + h + (w - pillarW) / 2 + pillarW * 1.45, 0);
+      geos.push([finial, hex]);
       const m = new Matrix4().makeRotationY(yaw).setPosition(x, 0, z);
-      for (const g of geos) {
+      for (const [g, colHex] of geos) {
         g.applyMatrix4(m);
-        parts.push(colored(g, hex));
+        parts.push(colored(g, colHex));
       }
     };
     const defs: [number, number, number, number, number][] = [
-      [2.4, -5.5, 1.2, 1.6, -0.4],
-      [-2.8, -7.2, 1.6, 2.4, 0.3],
-      [0.6, -9.5, 2.2, 3.2, 0.1],
-      [4.6, -9.0, 1.4, 2.0, -0.6],
-      [-5.2, -10.5, 2.0, 2.8, 0.5],
+      [2.6, -5.8, 1.25, 1.65, -0.38],
+      [-2.9, -7.4, 1.6, 2.3, 0.3],
+      [0.7, -9.8, 2.1, 3.1, 0.12],
+      [4.9, -9.2, 1.45, 2.05, -0.55],
+      [-5.3, -10.6, 1.95, 2.75, 0.48],
     ];
     defs.forEach(([x, z, w, h, yaw], i) => arch(x, z, w, h, yaw, colors[i % colors.length]!));
-    // Towers and floating blocks.
-    for (let i = 0; i < 7; i++) {
-      const w = 0.3 + rng() * 0.5;
-      const h = 0.8 + rng() * 3;
-      const b = new BoxGeometry(w, h, w);
-      b.translate(-7 + rng() * 14, FLOOR_Y + h / 2, -8 - rng() * 6);
-      parts.push(colored(b, colors[(i + 2) % colors.length]!));
+    // Sculpted stepped ziggurat towers & pyramid-capped obelisks.
+    for (let i = 0; i < 8; i++) {
+      const w = 0.34 + rng() * 0.44;
+      const h = 1.0 + rng() * 2.8;
+      const tx = -7.2 + rng() * 14.4;
+      const tz = -7.6 - rng() * 6.5;
+      const colHex = colors[(i + 2) % colors.length]!;
+      const body = new BoxGeometry(w, h, w);
+      body.translate(tx, FLOOR_Y + h / 2, tz);
+      parts.push(colored(body, colHex));
+      const collar = new BoxGeometry(w * 1.18, 0.1, w * 1.18);
+      collar.translate(tx, FLOOR_Y + h * 0.72, tz);
+      parts.push(colored(collar, cream));
+      const spire = new CylinderGeometry(0, w * 0.68, w * 1.05, 4);
+      spire.rotateY(Math.PI / 4);
+      spire.translate(tx, FLOOR_Y + h + w * 0.52, tz);
+      parts.push(colored(spire, colors[(i + 4) % colors.length]!));
     }
-    const mesh = new Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!, new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true }));
+    const mesh = new Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!, new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02, flatShading: true }));
     this.monumentProps.add(mesh);
-    // Ivory plinth with a jade ring under the glider.
-    const plinth = new Mesh(new CylinderGeometry(0.26, 0.32, RAIL_Y - FLOOR_Y - 0.06, 48), new MeshStandardMaterial({ color: '#efe6d6', roughness: 0.7 }));
-    plinth.position.set(0, (RAIL_Y - 0.06 + FLOOR_Y) / 2, -0.08);
-    const ring = new Mesh(new TorusGeometry(0.3, 0.006, 8, 96), new MeshBasicMaterial({ color: new Color('#1fb58f').multiplyScalar(1.8), toneMapped: false }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, RAIL_Y - 0.055, -0.08);
-    glow(ring);
-    this.monumentProps.add(plinth, ring);
+
+    // Sculpted 3-tier Monument Valley ivory plinth with delicate jade inlay ring.
+    const plinthH = RAIL_Y - FLOOR_Y - 0.06;
+    const stoneIvory = new MeshStandardMaterial({ color: '#f3ebdd', roughness: 0.72, metalness: 0.04 });
+    const stoneTrim = new MeshStandardMaterial({ color: '#e4d5be', roughness: 0.78, metalness: 0.04 });
+    const tier1 = new Mesh(new CylinderGeometry(0.36, 0.41, plinthH * 0.28, 32), stoneTrim);
+    tier1.position.set(0, FLOOR_Y + plinthH * 0.14, -0.08);
+    const tier2 = new Mesh(new CylinderGeometry(0.28, 0.33, plinthH * 0.44, 32), stoneIvory);
+    tier2.position.set(0, FLOOR_Y + plinthH * 0.5, -0.08);
+    const tier3 = new Mesh(new CylinderGeometry(0.25, 0.27, plinthH * 0.28, 32), stoneTrim);
+    tier3.position.set(0, FLOOR_Y + plinthH * 0.86, -0.08);
+    const jadeBand = new Mesh(new TorusGeometry(0.268, 0.0045, 10, 96), new MeshBasicMaterial({ color: new Color('#1fb58f').multiplyScalar(1.25), toneMapped: false }));
+    jadeBand.rotation.x = Math.PI / 2;
+    jadeBand.position.set(0, FLOOR_Y + plinthH * 0.72, -0.08);
+    const haloRing = new Mesh(new TorusGeometry(0.34, 0.0032, 8, 96), new MeshBasicMaterial({ color: new Color('#7ce8c8').multiplyScalar(1.1), transparent: true, opacity: 0.75, toneMapped: false }));
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.set(0, RAIL_Y - 0.055, -0.08);
+    glow(jadeBand);
+    glow(haloRing);
+    this.monumentProps.add(tier1, tier2, tier3, jadeBand, haloRing);
   }
 
   // ------------------------------------------------------------------ post
@@ -526,11 +726,16 @@ export class Stage {
     u.uB3!.value.set(b3);
     (this.sky.material as ShaderMaterial).fog = false;
     const floorMat = this.floor.material as MeshStandardMaterial;
-    floorMat.color.set(id === 'monument' ? '#7d6491' : '#0d1626');
-    floorMat.roughness = id === 'monument' ? 0.92 : 0.8;
-    (this.grid.material as LineBasicMaterial).color.set(id === 'monument' ? '#fbe1bc' : '#2d6cdf');
-    (this.grid.material as LineBasicMaterial).opacity = id === 'monument' ? 0.2 : 0.25;
+    floorMat.map = id === 'monument' ? null : this.atelierFloorTex;
+    floorMat.color.set(id === 'monument' ? '#816896' : '#ffffff');
+    floorMat.roughness = id === 'monument' ? 0.92 : 0.76;
+    floorMat.needsUpdate = true;
+    (this.grid.material as LineBasicMaterial).color.set(id === 'monument' ? '#fbe6c8' : '#2d6cdf');
+    (this.grid.material as LineBasicMaterial).opacity = id === 'monument' ? 0.14 : 0.2;
     this.grid.visible = id === 'monument';
+    const moteMat = this.motes.material as PointsMaterial;
+    moteMat.color.set(id === 'monument' ? '#fff3dc' : '#ffdca2');
+    moteMat.opacity = id === 'monument' ? 0.42 : 0.48;
     this.atelierProps.visible = id === 'atelier';
     this.monumentProps.visible = id === 'monument';
     (this.shadow.material as MeshBasicMaterial).opacity = id === 'monument' ? 0.4 : 0.75;
@@ -794,6 +999,20 @@ export class Stage {
       this.camera.updateProjectionMatrix();
     }
 
+    (this.sky.material as ShaderMaterial).uniforms.uTime!.value = reduceMotion ? 0 : t;
+    // Gentle laminar drift of ambient wind-tunnel dust motes.
+    const mt = reduceMotion ? 0 : t;
+    for (let i = 0; i < this.moteBase.length; i++) {
+      const b = this.moteBase[i]!;
+      const z = -4.2 + ((((b.z + 4.2 + mt * b.sp) % 7.2) + 7.2) % 7.2);
+      const y = b.y + Math.sin(mt * 0.7 + b.ph) * 0.08;
+      const x = b.x + Math.cos(mt * 0.45 + b.ph) * 0.06;
+      this.motePos[i * 3] = x;
+      this.motePos[i * 3 + 1] = y;
+      this.motePos[i * 3 + 2] = z;
+    }
+    (this.motes.geometry.attributes.position as BufferAttribute).needsUpdate = true;
+
     if (this.atelierProps.visible) {
       const slot = Math.floor(t * 5);
       if (slot !== this.lastArc) {
@@ -802,10 +1021,10 @@ export class Stage {
         if (r() > 0.25) {
           const p = this.railPoints[Math.floor(r() * this.railPoints.length)]!;
           const from = this.coilTop.clone().add(new Vector3((r() - 0.5) * 0.08, 0.01, (r() - 0.5) * 0.08));
-          this.arcs.spawn(from, p, '#6fd0ff', t, slot, 0.003);
+          this.arcs.spawn(from, p, '#6fd0ff', t, slot, 0.0026);
         }
       }
-      for (const g of this.gateRings) (g.material as MeshBasicMaterial).color.setRGB(1.6, 1.25, 0.7).multiplyScalar(0.8 + 0.2 * Math.sin(t * 2.0));
+      for (const g of this.gateRings) (g.material as MeshBasicMaterial).color.setRGB(1.18, 0.92, 0.54).multiplyScalar(0.84 + 0.16 * Math.sin(t * 2.0));
     }
     this.arcs.update(t, this.camera);
 

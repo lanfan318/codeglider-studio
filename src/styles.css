@@ -70,32 +70,43 @@ body[data-theme='monument'] .vignette { background: radial-gradient(120% 90% at 
 
 /* ---------------------------------------------------------------- inspector card */
 .card {
-  position: fixed; z-index: 4; left: 20px; top: 64px; bottom: 76px; width: 340px;
-  display: flex; flex-direction: column; gap: 10px; padding: 14px;
+  position: fixed; z-index: 4; left: 20px; top: 64px; bottom: 76px; width: 368px;
+  display: flex; flex-direction: column; gap: 9px; padding: 13px;
   background: var(--glass); border: 1px solid var(--line); border-radius: 20px;
   backdrop-filter: blur(18px) saturate(1.25); -webkit-backdrop-filter: blur(18px) saturate(1.25);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28);
-  transition: transform 380ms var(--ease), opacity 300ms var(--ease);
+  transition: width 320ms var(--ease), transform 380ms var(--ease), opacity 300ms var(--ease);
 }
-body.code-hidden .card { transform: translateX(-380px); opacity: 0; pointer-events: none; }
+body.code-wide .card { width: min(620px, 50vw); background: rgba(10, 17, 32, 0.88); }
+body[data-theme='monument'].code-wide .card { background: rgba(255, 250, 243, 0.92); }
+body.code-hidden .card { transform: translateX(-660px); opacity: 0; pointer-events: none; }
 
-.presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.preset {
-  height: 24px; padding: 0 10px; border-radius: 999px; font-size: 11.5px;
-  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
-  transition: background 200ms var(--ease), border-color 200ms var(--ease);
+.card-bar { display: flex; align-items: center; gap: 7px; }
+.sample-wrap {
+  flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px;
+  border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05);
 }
-body[data-theme='monument'] .preset { background: rgba(255, 255, 255, 0.4); }
-.preset:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-.preset.active { background: color-mix(in srgb, var(--accent) 30%, transparent); border-color: var(--accent); }
-.ladder { display: inline-flex; align-items: center; gap: 3px; padding-left: 4px; }
-.ladder-label { font-size: 10.5px; color: var(--ink-dim); margin-right: 3px; letter-spacing: 0.08em; text-transform: uppercase; }
-.preset.step { width: 24px; padding: 0; }
+body[data-theme='monument'] .sample-wrap { background: rgba(255, 255, 255, 0.55); }
+.sample-tag { font-size: 11px; color: var(--ink-dim); white-space: nowrap; flex: none; }
+.sample-select {
+  flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--ink);
+  font: 600 11.5px var(--sans); cursor: pointer; text-overflow: ellipsis;
+}
+.sample-select option, .sample-select optgroup { background: #101b30; color: #e9e2d2; }
+body[data-theme='monument'] .sample-select option, body[data-theme='monument'] .sample-select optgroup { background: #fff9f2; color: #2b2440; }
+.wide-btn {
+  flex: none; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  transition: background 180ms var(--ease), border-color 180ms var(--ease);
+}
+body[data-theme='monument'] .wide-btn { background: rgba(255, 255, 255, 0.55); }
+.wide-btn:hover, .wide-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 .card-head { display: flex; align-items: center; gap: 12px; }
-.meta { min-width: 0; }
+.meta { min-width: 0; flex: 1; }
 .title { font-family: var(--serif); font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.subtitle { font-size: 11px; color: var(--ink-dim); letter-spacing: 0.04em; margin-top: 2px; }
+.subtitle { font-size: 11px; color: var(--ink-dim); letter-spacing: 0.04em; margin-top: 1px; }
+.grade-note { font-size: 10px; color: var(--accent); margin-top: 2px; letter-spacing: 0.02em; }
 
 /* Grade seal: crimson wax for S, coloured seals otherwise, red-pen circle for F. */
 .seal {
@@ -124,11 +135,28 @@ body[data-theme='monument'] .preset { background: rgba(255, 255, 255, 0.4); }
   100% { transform: scale(1) rotate(0deg); }
 }
 
-/* Editor: transparent textarea over a highlighted <pre>. Long lines scroll horizontally (no clipping). */
-.editor { position: relative; flex: 1; min-height: 120px; border-radius: 12px; background: var(--code-bg); border: 1px solid var(--line); overflow: hidden; }
+/* Editor: line-number gutter + transparent textarea over a highlighted <pre>. */
+.editor { position: relative; flex: 1; min-height: 140px; display: flex; border-radius: 12px; background: var(--code-bg); border: 1px solid var(--line); overflow: hidden; }
+.code-gutter {
+  flex: none; width: 44px; overflow: hidden; user-select: none; border-right: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.16);
+}
+body[data-theme='monument'] .code-gutter { background: rgba(60, 40, 90, 0.05); }
+.gutter-inner { padding: 10px 0 36px; will-change: transform; }
+.gn {
+  height: 19px; padding: 0 7px 0 5px; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  font: 11px/19px var(--mono); color: var(--ink-dim); opacity: 0.72; cursor: pointer;
+}
+.gn:hover { opacity: 1; color: var(--ink); }
+.gn.sev-error { color: #ff6b7d; opacity: 1; font-weight: 600; }
+body[data-theme='monument'] .gn.sev-error { color: #c8102e; }
+.gn.sev-warn { color: #f2c46d; opacity: 0.95; }
+body[data-theme='monument'] .gn.sev-warn { color: #b4690e; }
+.g-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+.code-stage { position: relative; flex: 1; min-width: 0; }
 .code-layer {
-  position: absolute; inset: 0; margin: 0; padding: 10px 12px; border: 0;
-  font: 11.5px/17px var(--mono); tab-size: 4; white-space: pre; overflow-wrap: normal; word-break: normal;
+  position: absolute; inset: 0; margin: 0; padding: 10px 12px 36px; border: 0;
+  font: 12.5px/19px var(--mono); tab-size: 4; white-space: pre; overflow-wrap: normal; word-break: normal;
   overflow-x: auto; overflow-y: auto; letter-spacing: 0;
 }
 pre.code-layer { pointer-events: none; color: var(--ink); overflow: hidden; }
@@ -195,9 +223,52 @@ body[data-theme='monument'] .chip { background: rgba(255, 255, 255, 0.42); }
 .chip.directive .chip-mark { display: block; }
 .chip-label { white-space: nowrap; }
 
-/* Line highlights behind the code (3D hover -> owning lines; gold flash for a freshly written directive). */
+/* Live Fix Guide tray docked inside the code card (auto-opened after clicking "Fix Lxx ->"). */
+.fix-tray {
+  border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: rgba(8, 15, 28, 0.72); overflow: hidden;
+}
+body[data-theme='monument'] .fix-tray { background: rgba(255, 251, 245, 0.85); }
+.fix-tray-head {
+  width: 100%; border: 0; background: transparent; padding: 7px 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; font-weight: 600; color: var(--ink); text-align: left;
+}
+.fix-tray-head:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.fix-tray-head.ok { cursor: default; }
+.fix-tray-head.ok:hover { background: transparent; }
+.fix-tray-score { font-size: 10.5px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.fix-tray-score em { font-style: normal; margin-left: 3px; opacity: 0.8; }
+.fix-launch-btn {
+  border: 1px solid var(--accent); border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--ink);
+}
+.fix-tray-list {
+  list-style: none; margin: 0; padding: 0 8px 8px; max-height: 156px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.fix-row {
+  padding: 6px 8px; border-radius: 9px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04);
+  cursor: pointer; transition: border-color 150ms var(--ease), background 150ms var(--ease);
+}
+body[data-theme='monument'] .fix-row { background: rgba(255, 255, 255, 0.72); }
+.fix-row:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.fix-row.sev-error { border-left: 3px solid #ff5a6e; }
+.fix-row.sev-warn { border-left: 3px solid #f2c46d; }
+.fix-row.sev-info { border-left: 3px solid var(--accent); }
+.fix-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
+.fix-row-title i { font-style: normal; font-size: 10px; color: var(--ink-dim); }
+.fix-row-ln {
+  flex: none; font: 600 10px var(--mono); padding: 1px 6px; border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent);
+}
+.fix-row-tip { margin-top: 2px; font-size: 10.5px; line-height: 1.4; color: var(--ink-dim); }
+.fix-row-tip code { font: 600 9.5px var(--mono); padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.09); color: var(--ink); }
+body[data-theme='monument'] .fix-row-tip code { background: rgba(43, 36, 64, 0.08); }
+
+/* Line highlights behind the code (3D hover -> owning lines). */
 .code-marks { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; will-change: transform; }
-.mark { position: absolute; left: 0; right: 0; height: 17px; background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.mark { position: absolute; left: 0; right: 0; height: 19px; background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 .mark.flash { animation: flash 1.3s var(--ease) forwards; background: rgba(240, 196, 80, 0.42); box-shadow: inset 3px 0 0 #f0c450; }
 @keyframes flash { 0% { opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 

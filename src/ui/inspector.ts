@@ -1,9 +1,10 @@
-// Floating Code Inspector card: preset pills, grade seal, syntax-styled editor with line highlights,
-// and the 6-module DNA chip strip (hover = 3D highlight + code lines, click = Code DNA Unlock Codex).
+// Floating Code Inspector card: labeled sample selector (never mistaken for a grade switch),
+// read-only live grade seal, IDE-style syntax editor with line-number gutter & error dots,
+// live-updating Fix Guide tray, Wide Edit toggle, and 6-module DNA chip strip.
 import { t } from '../i18n/index';
 import type { DnaModule } from '../scene/assembler';
 import { highlight } from '../scene/materials/syntax';
-import { explainModule, type Language, type OrigamiChimeraSpec } from '../spec/index';
+import { diagnoseFlight, explainModule, type Language, type OrigamiChimeraSpec } from '../spec/index';
 
 export interface PresetPill {
   id: string;
@@ -28,30 +29,40 @@ export const CHIPS: { id: DnaModule; icon: string }[] = [
   { id: 'aeroFx', icon: '✦' },
 ];
 
-const LINE_H = 17;
+const LINE_H = 19;
 const PAD_TOP = 10;
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
 export interface InspectorEvents {
   onPreset(id: string): void;
   onCode(code: string): void;
-  /** Chip clicked: opens the variant popover. */
+  /** Chip clicked: opens the Code DNA Unlock Codex popover. */
   onChip(m: DnaModule, rect: DOMRect): void;
   /** Chip hovered / focused (null on leave). */
   onChipHover(m: DnaModule | null): void;
   /** Editor caret moved to a line (60 ms debounce). */
   onCursorLine(line: number): void;
+  /** Wide editor toggle changed. */
+  onWideToggle?(wide: boolean): void;
+  /** Quick launch requested from the Fix Guide tray once code is clean. */
+  onQuickLaunch?(): void;
 }
 
 export class Inspector {
-  private readonly presets: HTMLElement;
+  private readonly sampleSelect: HTMLSelectElement;
+  private readonly wideBtn: HTMLButtonElement;
   private readonly seal: HTMLElement;
   private readonly title: HTMLElement;
   private readonly subtitle: HTMLElement;
+  private readonly gradeNote: HTMLElement;
+  private readonly gutter: HTMLElement;
+  private readonly gutterInner: HTMLElement;
   private readonly textarea: HTMLTextAreaElement;
   private readonly pre: HTMLElement;
   private readonly marks: HTMLElement;
+  private readonly fixTray: HTMLElement;
   private readonly because: HTMLElement;
   private readonly chips: HTMLElement;
   private language: Language = 'python';
@@ -65,18 +76,27 @@ export class Inspector {
   private hl: { lines: number[]; kind: 'hover' | 'flash' } = { lines: [], kind: 'hover' };
   private flashTimer = 0;
   private fileTitle = '';
+  private fixOpen = false;
+  private wide = false;
 
   constructor(
     root: HTMLElement,
     private readonly ev: InspectorEvents,
   ) {
     const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
-    this.presets = q('#presets');
+    this.sampleSelect = q<HTMLSelectElement>('#sample-select');
+    this.wideBtn = q<HTMLButtonElement>('#wide-toggle');
     this.seal = q('#seal');
     this.title = q('#title');
     this.subtitle = q('#subtitle');
+    this.gradeNote = q('#grade-note');
+    this.gutter = q('#code-gutter');
+    this.gutterInner = document.createElement('div');
+    this.gutterInner.className = 'gutter-inner';
+    this.gutter.appendChild(this.gutterInner);
     this.textarea = q<HTMLTextAreaElement>('#code');
     this.pre = q('#code-hl');
+    this.fixTray = q('#fix-tray');
     this.because = q('#because');
     this.chips = q('#chips');
     this.marks = document.createElement('div');
@@ -84,10 +104,36 @@ export class Inspector {
     this.marks.setAttribute('aria-hidden', 'true');
     this.pre.parentElement!.insertBefore(this.marks, this.pre);
 
-    this.renderPresets();
-    this.presets.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest('button[data-id]') as HTMLButtonElement | null;
-      if (b) this.ev.onPreset(b.dataset.id!);
+    this.renderSamples();
+    this.sampleSelect.addEventListener('change', () => {
+      const v = this.sampleSelect.value;
+      if (v && v !== '__custom__') this.ev.onPreset(v);
+    });
+
+    this.wideBtn.addEventListener('click', () => this.setWide(!this.wide));
+
+    this.gutter.addEventListener('click', (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('[data-ln]');
+      if (row) this.jumpTo(Number(row.dataset.ln));
+    });
+
+    this.fixTray.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const launchBtn = target.closest<HTMLButtonElement>('button[data-act="quick-launch"]');
+      if (launchBtn) {
+        this.ev.onQuickLaunch?.();
+        return;
+      }
+      const toggleBtn = target.closest<HTMLButtonElement>('button[data-act="toggle-fix"]');
+      if (toggleBtn) {
+        this.fixOpen = !this.fixOpen;
+        this.renderFixTray();
+        return;
+      }
+      const jumpBtn = target.closest<HTMLElement>('[data-fix-ln]');
+      if (jumpBtn) {
+        this.jumpTo(Number(jumpBtn.dataset.fixLn));
+      }
     });
 
     this.renderChips();
@@ -110,24 +156,111 @@ export class Inspector {
       this.debounce = window.setTimeout(() => this.ev.onCode(this.textarea.value), 150);
     });
     this.textarea.addEventListener('scroll', () => this.syncScroll());
-    this.textarea.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return; // Ctrl+Enter = launch (handled globally)
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        this.insertText('    ');
-      }
-    });
+    this.textarea.addEventListener('keydown', (e) => this.handleEditorKey(e));
     for (const ev of ['keyup', 'click', 'select'] as const) this.textarea.addEventListener(ev, () => this.trackCursor());
+  }
+
+  // ------------------------------------------------------------------ IDE ergonomics
+
+  private handleEditorKey(e: KeyboardEvent): void {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return; // Ctrl+Enter = launch (handled globally)
+    const unit = this.language === 'python' ? '    ' : '  ';
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (e.shiftKey) this.outdentLine(unit.length);
+      else this.insertText(unit);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      const { selectionStart: st, value } = this.textarea;
+      const lineStart = value.lastIndexOf('\n', st - 1) + 1;
+      const beforeCaret = value.slice(lineStart, st);
+      const indent = /^[\t ]*/.exec(beforeCaret)?.[0] ?? '';
+      const trimmed = beforeCaret.trimEnd();
+      const extra = (this.language === 'python' && trimmed.endsWith(':')) || (this.language !== 'python' && trimmed.endsWith('{')) ? unit : '';
+      this.insertText('\n' + indent + extra);
+      return;
+    }
+    if (e.key === '/' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      this.toggleComment();
+    }
+  }
+
+  private outdentLine(spaces: number): void {
+    const { selectionStart: st, selectionEnd: en, value } = this.textarea;
+    const lineStart = value.lastIndexOf('\n', st - 1) + 1;
+    const linePrefix = value.slice(lineStart, lineStart + spaces);
+    let remove = 0;
+    while (remove < linePrefix.length && linePrefix[remove] === ' ') remove++;
+    if (remove === 0 && value[lineStart] === '\t') remove = 1;
+    if (remove === 0) return;
+    this.textarea.setSelectionRange(lineStart, lineStart + remove);
+    this.insertText('');
+    const nextSt = Math.max(lineStart, st - remove);
+    const nextEn = Math.max(nextSt, en - remove);
+    this.textarea.setSelectionRange(nextSt, nextEn);
+  }
+
+  private toggleComment(): void {
+    const { selectionStart: st, value } = this.textarea;
+    const lineStart = value.lastIndexOf('\n', st - 1) + 1;
+    const lineEndRaw = value.indexOf('\n', st);
+    const lineEnd = lineEndRaw < 0 ? value.length : lineEndRaw;
+    const line = value.slice(lineStart, lineEnd);
+    const prefix = this.language === 'python' ? '# ' : '// ';
+    const bare = this.language === 'python' ? '#' : '//';
+    const ws = /^[\t ]*/.exec(line)?.[0] ?? '';
+    const rest = line.slice(ws.length);
+    let replacement: string;
+    if (rest.startsWith(prefix)) replacement = ws + rest.slice(prefix.length);
+    else if (rest.startsWith(bare)) replacement = ws + rest.slice(bare.length);
+    else replacement = ws + prefix + rest;
+    this.textarea.setSelectionRange(lineStart, lineEnd);
+    this.insertText(replacement);
+  }
+
+  // ------------------------------------------------------------------ wide mode & fix tray
+
+  setWide(wide: boolean): void {
+    this.wide = wide;
+    document.body.classList.toggle('code-wide', wide);
+    this.syncWideButton();
+    this.ev.onWideToggle?.(wide);
+  }
+
+  get isWide(): boolean {
+    return this.wide;
+  }
+
+  /** Opens the live Fix Guide tray + widens the editor for comfortable post-crash code fixing. */
+  openFixWorkspace(line?: number): void {
+    this.fixOpen = true;
+    this.renderFixTray();
+    this.setWide(true);
+    if (line && Number.isFinite(line) && line > 0) this.jumpTo(line);
+  }
+
+  private syncWideButton(): void {
+    this.wideBtn.classList.toggle('on', this.wide);
+    this.wideBtn.innerHTML = this.wide ? `⤡ <span>${esc(t('ui.wide.compact'))}</span>` : `⤢ <span>${esc(t('ui.wide.expand'))}</span>`;
+    this.wideBtn.title = t('ui.wide.title');
   }
 
   // ------------------------------------------------------------------ rendering
 
-  private renderPresets(): void {
+  private renderSamples(): void {
     const arch = PRESET_PILLS.filter((p) => p.group === 'archetype');
     const ladder = PRESET_PILLS.filter((p) => p.group === 'ladder');
-    this.presets.innerHTML =
-      arch.map((p) => `<button class="preset" data-id="${p.id}">${esc(t(`preset.${p.id}`))}</button>`).join('') +
-      `<span class="ladder"><span class="ladder-label">${esc(t('ui.ladder'))}</span>${ladder.map((p) => `<button class="preset step" data-id="${p.id}" title="${esc(t('ui.ladder.step', { n: p.step! }))}">${p.step}</button>`).join('')}</span>`;
+    this.sampleSelect.innerHTML = `
+      <option value="__custom__" hidden>${esc(t('ui.samples.custom'))}</option>
+      <optgroup label="${esc(t('ui.samples.archetypes'))}">
+        ${arch.map((p) => `<option value="${p.id}">${esc(t(`preset.${p.id}`))}</option>`).join('')}
+      </optgroup>
+      <optgroup label="${esc(t('ui.samples.ladder'))}">
+        ${ladder.map((p) => `<option value="${p.id}">${esc(t(`ui.ladder.step.${p.step!}`))}</option>`).join('')}
+      </optgroup>`;
     this.setPresetActive(this.activePreset);
   }
 
@@ -140,14 +273,15 @@ export class Inspector {
 
   /** Re-renders every translated string (language switch, no reload). */
   relabel(): void {
-    this.renderPresets();
+    this.renderSamples();
+    this.syncWideButton();
     this.renderChips();
     if (this.spec) this.setSpec(this.spec, this.fileTitle);
   }
 
   setPresetActive(id: string | null): void {
     this.activePreset = id;
-    for (const b of this.presets.querySelectorAll<HTMLButtonElement>('button[data-id]')) b.classList.toggle('active', b.dataset.id === id);
+    this.sampleSelect.value = id ?? '__custom__';
   }
 
   setCode(code: string, language: Language): void {
@@ -160,36 +294,6 @@ export class Inspector {
 
   get code(): string {
     return this.textarea.value;
-  }
-
-  /**
-   * Replaces the editor text with `next` as one native edit (so Ctrl+Z undoes it), touching only the changed span.
-   * Returns false if the browser refused the edit (then the value is set directly).
-   */
-  applyEdit(next: string): void {
-    const prev = this.textarea.value;
-    if (prev === next) return;
-    let a = 0;
-    while (a < prev.length && a < next.length && prev[a] === next[a]) a++;
-    let b = 0;
-    while (b < prev.length - a && b < next.length - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++;
-    const scroll = this.textarea.scrollTop;
-    const active = document.activeElement as HTMLElement | null;
-    this.textarea.focus({ preventScroll: true });
-    this.textarea.setSelectionRange(a, prev.length - b);
-    let ok = false;
-    try {
-      ok = document.execCommand('insertText', false, next.slice(a, next.length - b));
-    } catch {
-      ok = false;
-    }
-    if (!ok || this.textarea.value !== next) {
-      this.textarea.value = next;
-      this.textarea.dispatchEvent(new Event('input'));
-    }
-    this.textarea.scrollTop = scroll;
-    if (active && active !== this.textarea) active.focus({ preventScroll: true });
-    else this.textarea.blur();
   }
 
   private insertText(s: string): void {
@@ -210,13 +314,34 @@ export class Inspector {
   private paint(): void {
     const lines = highlight(this.textarea.value, this.language);
     this.pre.innerHTML = lines.map((segs) => segs.map((s) => (s.kind === 'plain' ? esc(s.text) : `<span class="t-${s.kind}">${esc(s.text)}</span>`)).join('')).join('\n') + '\n';
+    this.renderGutter(lines.length);
     this.syncScroll();
+  }
+
+  private renderGutter(lineCount?: number): void {
+    const n = lineCount ?? Math.max(1, this.textarea.value.split('\n').length);
+    const sevByLine = new Map<number, 'error' | 'warn' | 'info'>();
+    if (this.spec) {
+      for (const f of this.spec.findings) {
+        const cur = sevByLine.get(f.line);
+        if (!cur || f.severity === 'error' || (f.severity === 'warn' && cur === 'info')) sevByLine.set(f.line, f.severity);
+      }
+    }
+    let html = '';
+    for (let i = 1; i <= n; i++) {
+      const sev = sevByLine.get(i);
+      const cls = sev ? `gn sev-${sev}` : 'gn';
+      const dot = sev === 'error' || sev === 'warn' ? '<i class="g-dot"></i>' : '';
+      html += `<div class="${cls}" data-ln="${i}">${dot}<span>${i}</span></div>`;
+    }
+    this.gutterInner.innerHTML = html;
   }
 
   private syncScroll(): void {
     this.pre.scrollTop = this.textarea.scrollTop;
     this.pre.scrollLeft = this.textarea.scrollLeft;
     this.marks.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
+    this.gutterInner.style.transform = `translateY(${-this.textarea.scrollTop}px)`;
   }
 
   private trackCursor(): void {
@@ -239,44 +364,40 @@ export class Inspector {
 
   /** Highlights the given 1-based lines (empty clears). Scrolls `primary` into view when it is off-screen. */
   highlightLines(lines: number[], primary: number | null = null): void {
-    if (this.hl.kind === 'flash' && this.flashTimer) return; // let the directive flash finish
+    if (this.hl.kind === 'flash' && this.flashTimer) return;
     this.hl = { lines, kind: 'hover' };
     this.renderMarks();
     if (primary !== null) this.scrollToLine(primary);
   }
 
-  scrollToLine(line: number, smooth = true): void {
+  scrollToLine(line: number, smooth = false): void {
     const top = PAD_TOP + (line - 1) * LINE_H;
-    const view = this.textarea.clientHeight;
+    const view = this.textarea.clientHeight || 220;
     const cur = this.textarea.scrollTop;
-    if (top >= cur + 4 && top + LINE_H <= cur + view - 4) return;
-    const target = Math.max(0, top - view / 3);
+    if (top >= cur + 4 && top + LINE_H <= cur + view - 4) {
+      this.syncScroll();
+      return;
+    }
+    const target = Math.max(0, Math.round(top - view / 3));
     if (smooth && 'scrollTo' in this.textarea) this.textarea.scrollTo({ top: target, behavior: 'smooth' });
     else this.textarea.scrollTop = target;
+    this.syncScroll();
   }
 
-  /** Gold flash on a freshly written directive line. */
-  flashLine(line: number): void {
-    window.clearTimeout(this.flashTimer);
-    this.hl = { lines: [line], kind: 'flash' };
-    this.renderMarks();
-    this.scrollToLine(line, false);
-    this.flashTimer = window.setTimeout(() => {
-      this.flashTimer = 0;
-      this.hl = { lines: [], kind: 'hover' };
-      this.renderMarks();
-    }, 1300);
-  }
-
-  /** Places the caret on a line and focuses the editor (gear popover "jump to line"). */
+  /** Places the caret on a line and focuses the editor (jump to line from Codex, gutter, or Fix Guide). */
   jumpTo(line: number): void {
     const lines = this.textarea.value.split('\n');
+    const clamped = Math.max(1, Math.min(line, lines.length));
     let pos = 0;
-    for (let i = 0; i < Math.min(line - 1, lines.length); i++) pos += lines[i]!.length + 1;
+    for (let i = 0; i < clamped - 1; i++) pos += lines[i]!.length + 1;
+    const lineText = lines[clamped - 1] ?? '';
+    const lead = /^[\t ]*/.exec(lineText)?.[0].length ?? 0;
     this.textarea.focus({ preventScroll: true });
-    this.textarea.setSelectionRange(pos, pos + (lines[line - 1]?.length ?? 0));
-    this.scrollToLine(line);
-    this.highlightLines([line]);
+    this.textarea.setSelectionRange(pos + lead, pos + lineText.length);
+    // Defer one frame if layout just expanded (e.g. Wide Edit + Fix Tray), and sync immediately too.
+    this.scrollToLine(clamped, false);
+    this.highlightLines([clamped]);
+    requestAnimationFrame(() => this.scrollToLine(clamped, false));
   }
 
   // ------------------------------------------------------------------ spec
@@ -287,6 +408,7 @@ export class Inspector {
     this.language = spec.language;
     this.title.textContent = title;
     this.subtitle.textContent = t('ui.subtitle', { paradigm: t(`paradigm.${spec.paradigm.primary}`), language: t(`language.${spec.language}`), loc: spec.stats.loc.code });
+    this.gradeNote.textContent = t('ui.grade.auto', { score: spec.total.toFixed(1) });
     const g = spec.grade;
     this.seal.textContent = g;
     this.seal.dataset.grade = g;
@@ -297,8 +419,50 @@ export class Inspector {
       this.seal.classList.add('stamp');
       this.lastGrade = g;
     }
+    this.renderGutter();
     this.decorateChips();
+    this.renderFixTray();
     this.renderBecause();
+  }
+
+  private renderFixTray(): void {
+    const spec = this.spec;
+    if (!spec) {
+      this.fixTray.hidden = true;
+      return;
+    }
+    const diag = diagnoseFlight(spec, { crashed: spec.total < 50, gatesPassed: 0 });
+    const count = diag.fixes.length;
+    if (count === 0) {
+      if (!this.fixOpen) {
+        this.fixTray.hidden = true;
+        return;
+      }
+      this.fixTray.innerHTML = `<div class="fix-tray-head ok">
+        <span>✨ ${esc(t('ui.fixTray.clean'))}</span>
+        <button type="button" class="fix-launch-btn" data-act="quick-launch">🚀 ${esc(t('ui.fixTray.flyNow'))}</button>
+      </div>`;
+      this.fixTray.hidden = false;
+      return;
+    }
+    const list = this.fixOpen
+      ? `<ul class="fix-tray-list">${diag.fixes
+          .map(
+            (f) => `<li class="fix-row sev-${f.severity}" data-fix-ln="${f.line}">
+              <div class="fix-row-top">
+                <span class="fix-row-title"><b>${esc(t(f.titleKey))}</b>${f.count > 1 ? ` <i>×${f.count}</i>` : ''}</span>
+                <span class="fix-row-ln">L${f.line}</span>
+              </div>
+              <div class="fix-row-tip">${fmtTip(t(f.tipKey))}</div>
+            </li>`,
+          )
+          .join('')}</ul>`
+      : '';
+    this.fixTray.innerHTML = `<button type="button" class="fix-tray-head" data-act="toggle-fix" aria-expanded="${this.fixOpen}">
+      <span>🔧 ${esc(t('ui.fixTray.title', { count }))}</span>
+      <span class="fix-tray-score">${esc(t('ui.fixTray.score', { score: spec.total.toFixed(1) }))} <em>${this.fixOpen ? '▾' : '▸'}</em></span>
+    </button>${list}`;
+    this.fixTray.hidden = false;
   }
 
   private decorateChips(): void {
@@ -325,7 +489,6 @@ export class Inspector {
   }
 
   private renderBecause(): void {
-    // Module cause, line jumps and unlock rules live in the floating DNA Unlock Codex popover to avoid overlapping the code card.
     this.because.hidden = true;
   }
 }

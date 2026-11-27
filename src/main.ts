@@ -29,7 +29,8 @@ import { ExportModal, GuideDrawer, ImportModal } from './ui/modals';
 import { ModulePopover } from './ui/modulePopover';
 
 const FREEZE_T = 2.4;
-const CARD_INSET = 380;
+const CARD_INSET = 408;
+const CARD_WIDE_INSET = 640;
 const CHARGE_SEC = 0.45;
 const LAND_HOLD = 0.5;
 
@@ -134,6 +135,12 @@ const inspector = new Inspector($('inspector'), {
     const spec = state.spec;
     if (!spec || flight.mode !== 'workbench') return;
     for (const m of modulesAtLine(spec, line)) assembler?.pulse(m);
+  },
+  onWideToggle: () => {
+    syncStageInset();
+  },
+  onQuickLaunch: () => {
+    if (flight.mode === 'workbench') launch();
   },
 });
 const popover = new ModulePopover({
@@ -339,12 +346,21 @@ function setExplode(on: boolean): void {
   stage?.setExploded(on);
 }
 
+function currentCardInset(): number {
+  if (state.codeHidden || flight.mode !== 'workbench') return 0;
+  return inspector.isWide ? Math.min(CARD_WIDE_INSET, Math.round(window.innerWidth * 0.52)) : CARD_INSET;
+}
+
+function syncStageInset(): void {
+  stage?.setLeftInset(currentCardInset());
+}
+
 function setCodeHidden(hidden: boolean): void {
   state.codeHidden = hidden;
   document.body.classList.toggle('code-hidden', hidden);
   codeBtn.textContent = hidden ? t('ui.code.show') : t('ui.code.hide');
   codeBtn.classList.toggle('on', hidden);
-  if (flight.mode === 'workbench') stage?.setLeftInset(hidden ? 0 : CARD_INSET);
+  syncStageInset();
 }
 
 let toastTimer = 0;
@@ -436,7 +452,7 @@ function land(): void {
   flight.last = flight.pending;
 }
 
-function returnToWorkbench(): void {
+function returnToWorkbench(snapCamera = false): void {
   if (!stage || !assembler || !course || flight.mode === 'workbench') return;
   flight.mode = 'workbench';
   flight.t = -1;
@@ -444,8 +460,8 @@ function returnToWorkbench(): void {
   stage.anchor.position.set(0, 0, 0);
   stage.anchor.rotation.set(0, 0, 0);
   course.setTrack(null);
-  stage.setBeat('returning');
-  stage.setLeftInset(state.codeHidden ? 0 : CARD_INSET);
+  stage.setBeat('returning', { snap: snapCamera });
+  syncStageInset();
   hud.setFlightMode('workbench');
   hud.setDistance(0);
   synth.stopFlight();
@@ -487,9 +503,9 @@ $('result').addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-fix-line]');
   if (!btn) return;
   const line = Number(btn.dataset.fixLine);
-  returnToWorkbench();
+  returnToWorkbench(true);
   if (state.codeHidden) setCodeHidden(false);
-  if (Number.isFinite(line) && line > 0) inspector.jumpTo(line);
+  inspector.openFixWorkspace(line);
 });
 $('code-tab').addEventListener('click', () => returnToWorkbench());
 
@@ -542,7 +558,10 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'g' && flight.mode === 'workbench') captureGhost();
   else if (/^[1-5]$/.test(k)) loadPreset(`ladder-grade-stats-${k}`);
 });
-window.addEventListener('resize', () => stage?.resize());
+window.addEventListener('resize', () => {
+  syncStageInset();
+  stage?.resize();
+});
 window.addEventListener('hardware:detached', (e) => {
   const d = (e as CustomEvent<{ kind: string }>).detail;
   showToast(t('ui.toast.unclipped', { name: t(`hardware.${d.kind}.label`) }));
@@ -687,7 +706,7 @@ function frame(now: number): void {
     assembler.tick(time, freeze ? 1 / 60 : dt);
     stage.render(time, dt, reducedMotion);
     const { width, height } = stage.viewport;
-    hud.showLabels(assembler.labels(stage.camera, width, height), assembler.exploding && flight.mode === 'workbench', state.codeHidden ? 0 : CARD_INSET, width, height, labelText);
+    hud.showLabels(assembler.labels(stage.camera, width, height), assembler.exploding && flight.mode === 'workbench', currentCardInset(), width, height, labelText);
     hud.setEq(synth.getEnergy());
   }
   frames++;

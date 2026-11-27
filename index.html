@@ -26,18 +26,29 @@
     </nav>
 
     <aside id="inspector" class="card" aria-label="Code inspector">
-      <div id="presets" class="presets"></div>
+      <div class="card-bar">
+        <label class="sample-wrap" for="sample-select">
+          <span class="sample-tag" data-i18n="ui.samples.label">📂 Sample</span>
+          <select id="sample-select" class="sample-select"></select>
+        </label>
+        <button id="wide-toggle" class="wide-btn" type="button" data-i18n-title="ui.wide.title" title="Expand editor for comfortable coding">⤢ <span data-i18n="ui.wide.expand">Wide</span></button>
+      </div>
       <div class="card-head">
         <div id="seal" class="seal" data-grade="S">S</div>
         <div class="meta">
           <div id="title" class="title"></div>
           <div id="subtitle" class="subtitle"></div>
+          <div id="grade-note" class="grade-note"></div>
         </div>
       </div>
       <div class="editor">
-        <pre id="code-hl" class="code-layer" aria-hidden="true"></pre>
-        <textarea id="code" class="code-layer" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Source code"></textarea>
+        <div id="code-gutter" class="code-gutter" aria-hidden="true"></div>
+        <div class="code-stage">
+          <pre id="code-hl" class="code-layer" aria-hidden="true"></pre>
+          <textarea id="code" class="code-layer" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Source code"></textarea>
+        </div>
       </div>
+      <div id="fix-tray" class="fix-tray" hidden></div>
       <div id="because" class="because" hidden></div>
       <div id="chips" class="chips" role="toolbar" aria-label="DNA modules"></div>
     </aside>

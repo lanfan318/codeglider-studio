@@ -147,11 +147,11 @@
   "module.aeroFx.gold_notes.name": "Gold Notes",
   "module.aeroFx.tesla_vortex.name": "Tesla Vortex",
   "module.aeroFx.math_halo.name": "Math Halo",
-  "module.aeroFx.glitch_smoke.name": "Glitch Smoke",
+  "module.aeroFx.glitch_smoke.name": "Turbulent Wake",
   "module.aeroFx.gold_notes.desc": "Golden music notes",
   "module.aeroFx.tesla_vortex.desc": "Electric vortex arcs",
   "module.aeroFx.math_halo.desc": "Orbiting math rings",
-  "module.aeroFx.glitch_smoke.desc": "Glitchy black smoke",
+  "module.aeroFx.glitch_smoke.desc": "Amber turbulent flutter",
 
   "hardware.paperclip.label": "Paperclip",
   "hardware.sticky_note.label": "Sticky Note",
@@ -664,7 +664,7 @@
   "showroom.skin.aegis.tag": "Razor-sharp needle nose protected by a glowing hexagonal energy shield and twin stabilizer fins.",
   "showroom.skin.aegis.unlock": "Keep nesting ≤ 3 with guard clauses, catch specific exceptions with `logging`, and add docstrings + type hints.",
   "showroom.skin.chaos.name": "Chaos Scrap Wreck",
-  "showroom.skin.chaos.tag": "Crumpled homework scrap weighed down by red-pen marks, paperclips and black glitch smoke—crashes right out of the rail!",
+  "showroom.skin.chaos.tag": "Crumpled homework scrap weighed down by red-pen marks, paperclips and turbulent wake—crashes right out of the rail!",
   "showroom.skin.chaos.unlock": "Anti-example! Triggered by deep nesting, `eval()`, `while True`, shadowed built-ins and bare `except: pass`.",
 
   "editor.viewLabel": "Code display language",
@@ -674,10 +674,10 @@
   "editor.note.python": "Standard Python source code (live 3D origami morph)",
 
   "module.status.ok": "✓ Healthy",
-  "module.status.issues": "⚠ {n} issue(s)",
-  "module.status.tips": "⚡ {n} tip(s)",
-  "module.status.crash": "⚠ Crash Risk",
-  "module.status.gatesMiss": "⚡ {n} gate(s) low",
+  "module.status.issues": "⚠ {n}",
+  "module.status.tips": "⚡ {n}",
+  "module.status.crash": "⚠ Stall",
+  "module.status.gatesMiss": "⚡ −{n} gate",
   "module.drawer.clean": "All coding standards for this module are healthy! Click 📖 to inspect advanced variant recipes.",
 
   "mission.ui.assistBtn": "Help: Auto-Fix Step",
@@ -686,5 +686,31 @@
   "mission.ui.assistTip": "Automatically fixes one issue step in your code (limited to 3 uses per stage)",
   "mission.ui.assistApplied": "🪄 Auto-fix step {step}/{total} applied ({left} help uses left)",
 
-  "upgrade.bannerTitle": "Glider Upgraded!"
+  "upgrade.bannerTitle": "Glider Upgraded!",
+
+  "prologue.kicker": "Prologue · Ultimate S-Grade Code Glider",
+  "prologue.lead": "This gleaming S-grade Royal Glider is folded 100% from clean Python code. Test-fly its ultimate form first, then grow your own starter glider back to greatness!",
+  "prologue.step1": "Test-fly the Ultimate S-Grade Glider",
+  "prologue.step2": "Downgrade to the broken Stage 1 starter plane",
+  "prologue.step3": "Refactor code stage by stage to evolve every part",
+  "prologue.planeTag": "Opening Showcase · Full-Form S Glider",
+  "prologue.flyBtn": "Step 1: Test-Fly Ultimate Glider (Space)",
+  "prologue.flySub": "Soar through all 5 musical wind-tunnel gates",
+  "prologue.skip": "Skip prologue → Go straight to 6-Stage Evolution Map",
+  "prologue.flyBanner": "Opening Prologue · Ultimate S-Grade Glider Showcase",
+  "prologue.landTitle": "Prologue Complete! Ready to Grow Your Own Starter Glider",
+  "prologue.landBody": "That S-grade glider was earned purely by clean code! Next, we reset to a battered Stage 1 paper plane weighed down by `5` red paperclips—let's fix its code step by step to evolve it back!",
+  "prologue.beginBtn": "🛠 Downgrade & Start Stage 1 Evolution →",
+  "prologue.flyAgain": "Fly Prologue Again",
+  "prologue.downgradedToast": "📉 Switched to your Stage 1 starter plane — follow the 3-step guide above to evolve it!",
+  "prologue.replayTitle": "Replay Opening: Ultimate S-Grade Glider",
+  "prologue.replayDesc": "Experience the full-form S-grade showcase → Stage 1 growth intro",
+  "prologue.replayShort": "Opening S-Glider",
+
+  "tutorial.step1.badge": "Guide 1/3 · Inspect Damage",
+  "tutorial.step1.body": "Your plane started in a damaged state! Click a pulsing red module card on the left (e.g. `▲ Nose` or `⚙ Gear`) to see which code bug broke it.",
+  "tutorial.step2.badge": "Guide 2/3 · Refactor & Evolve",
+  "tutorial.step2.body": "Found the cause! Edit the code below, or click the pulsing `🪄 Help: Auto-Fix Step` button on the left to watch your 3D plane barrel-roll and upgrade!",
+  "tutorial.step3.badge": "Guide 3/3 · Launch & Clear",
+  "tutorial.step3.body": "Awesome upgrade! Now click the pulsing `▶ Start` button at the top-right to fly through all 5 gates and earn stars for the next stage!"
 }

@@ -83,12 +83,23 @@ export class ArcPool {
     this.mesh = new Mesh(this.geo, new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+    this.mesh.visible = false;
     glow(this.mesh);
     for (let i = 0; i < MAX_ARCS; i++) this.arcs.push({ from: new Vector3(), to: new Vector3(), born: -9, seed: 0, color: new Color(), width: 0.004, alive: false });
   }
 
   get active(): number {
     return this.arcs.filter((a) => a.alive).length;
+  }
+
+  /** Clears all active and expired lightning arcs immediately (prevents alpha artifacts when switching stages). */
+  clear(): void {
+    for (const a of this.arcs) a.alive = false;
+    this.pos.fill(0);
+    this.col.fill(0);
+    this.geo.attributes.position!.needsUpdate = true;
+    this.geo.attributes.color!.needsUpdate = true;
+    this.mesh.visible = false;
   }
 
   /** Returns false when all 6 slots are busy. */
@@ -102,6 +113,7 @@ export class ArcPool {
     slot.color.set(color).multiplyScalar(2.2);
     slot.width = width;
     slot.alive = true;
+    this.mesh.visible = true;
     return true;
   }
 
@@ -110,14 +122,17 @@ export class ArcPool {
     const side = new Vector3();
     const toCam = new Vector3();
     const p = new Vector3();
+    let anyAlive = false;
     this.arcs.forEach((a, ai) => {
       const age = t - a.born;
       if (a.alive && (age > ARC_LIFE || age < 0)) a.alive = false;
       const base = ai * ARC_PTS * 2;
       if (!a.alive) {
-        for (let i = 0; i < ARC_PTS * 2; i++) this.col.fill(0, (base + i) * 3, (base + i) * 3 + 3);
+        this.pos.fill(0, base * 3, (base + ARC_PTS * 2) * 3);
+        this.col.fill(0, base * 3, (base + ARC_PTS * 2) * 3);
         return;
       }
+      anyAlive = true;
       const flicker = (1 - age / ARC_LIFE) * (0.65 + 0.35 * hash(a.seed + Math.floor(t * 40)));
       dir.subVectors(a.to, a.from);
       const len = dir.length();
@@ -145,6 +160,7 @@ export class ArcPool {
         }
       }
     });
+    this.mesh.visible = anyAlive;
     this.geo.attributes.position!.needsUpdate = true;
     this.geo.attributes.color!.needsUpdate = true;
   }
@@ -390,8 +406,9 @@ export class TrailFx {
         if (staff) ribbon(anchors.tail, { colorA: jade, colorB: '#e6b84f', width: 0.04, amp: 0.06 });
         break;
       case 'glitch_smoke':
+        ribbon(anchors.wingL, { colorA: '#ff8a6b', colorB: '#f5c26b', length: 1.35, width: 0.018, amp: 0.11, phase: 0.6, twist: 4.2 });
+        ribbon(anchors.wingR, { colorA: '#ff8a6b', colorB: '#f5c26b', length: 1.35, width: 0.018, amp: 0.11, phase: 2.4, twist: 4.2 });
         this.glitch(anchors);
-        if (staff) ribbon(anchors.tail, { colorA: jade, colorB: '#9be8cf', width: 0.03, amp: 0.15 });
         break;
     }
   }
@@ -571,53 +588,34 @@ export class TrailFx {
   }
 
   private glitch(a: FxAnchors): void {
-    // Crisp, restrained glitch shards + layered soft charcoal smoke (no floating pink toothpicks).
+    // Subtle warm coral/amber flutter wind-streaks (no dark charcoal smoke blobs).
     const plane = new PlaneGeometry(1, 1);
-    const mat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
-    const N = 16;
+    const mat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const N = 12;
     const streaks = new InstancedMesh(plane, mat, N);
     streaks.instanceMatrix.setUsage(DynamicDrawUsage);
     streaks.frustumCulled = false;
     glow(streaks);
     this.group.add(streaks);
     this.disposables.push(plane, mat);
-    const smokeTex = blobTexture('rgba(38,40,48,0.72)', 'rgba(38,40,48,0)');
-    const S = 54;
-    const smoke = makePoints(S, smokeTex, 1, false);
-    smoke.points.renderOrder = 2;
-    this.group.add(smoke.points);
-    this.disposables.push(smoke.points.geometry, smoke.mat);
-    if (smokeTex) this.disposables.push(smokeTex);
     const m4 = new Matrix4();
     const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
     const sc = new Vector3();
     const c = new Color();
     this.updaters.push((t) => {
-      const frame = Math.floor(t * 10);
+      const frame = Math.floor(t * 8);
       for (let i = 0; i < N; i++) {
-        const on = hash(frame * 31 + i) > 0.45;
-        const len = 0.08 + hash(i * 7 + frame) * 0.24;
-        const z = a.tail.z - 0.12 - hash(i * 3) * 0.95 - len / 2;
-        const x = (hash(i * 5) - 0.5) * 0.48 + (hash(frame + i) - 0.5) * 0.03;
-        const y = a.tail.y - 0.04 + (hash(i * 11) - 0.5) * 0.22;
-        m4.compose(new Vector3(x, y, z), q, sc.set(len, 0.0022 + 0.0028 * hash(i + 2), 1));
+        const on = hash(frame * 31 + i) > 0.5;
+        const len = 0.06 + hash(i * 7 + frame) * 0.16;
+        const z = a.tail.z - 0.12 - hash(i * 3) * 0.85 - len / 2;
+        const x = (hash(i * 5) - 0.5) * 0.42 + (hash(frame + i) - 0.5) * 0.02;
+        const y = a.tail.y - 0.02 + (hash(i * 11) - 0.5) * 0.18;
+        m4.compose(new Vector3(x, y, z), q, sc.set(len, 0.002 + 0.002 * hash(i + 2), 1));
         streaks.setMatrixAt(i, m4);
-        streaks.setColorAt(i, c.set(i % 4 === 0 ? '#ff6a7a' : '#d62845').multiplyScalar(on ? 1.15 : 0));
+        streaks.setColorAt(i, c.set(i % 3 === 0 ? '#ffc46b' : '#ff7b6b').multiplyScalar(on ? 0.95 : 0));
       }
       streaks.instanceMatrix.needsUpdate = true;
       if (streaks.instanceColor) streaks.instanceColor.needsUpdate = true;
-      for (let i = 0; i < S; i++) {
-        const u = (t * 0.28 + i / S) % 1;
-        const z = a.tail.z - 0.04 - u * 1.55;
-        const x = a.tail.x + Math.sin(i * 2.3 + t * 0.5) * 0.22 * u;
-        const y = a.tail.y - 0.02 + u * 0.26 + Math.cos(i * 1.7 + t) * 0.03 * u;
-        smoke.pos.set([x, y, z], i * 3);
-        smoke.size[i] = 0.07 + u * 0.48;
-        smoke.alpha[i] = Math.min(1, u * 7) * (1 - u) * 0.62;
-      }
-      smoke.points.geometry.attributes.position!.needsUpdate = true;
-      smoke.points.geometry.attributes.aSize!.needsUpdate = true;
-      smoke.points.geometry.attributes.aAlpha!.needsUpdate = true;
     });
   }
 

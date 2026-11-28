@@ -59,7 +59,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* In Code Studio (`data-screen="studio"` while not flying), `#stage-shell` floats ONLY the 3D paper plane on a 100% transparent canvas! */
 body[data-screen='studio'][data-flight='workbench'] .stage-shell {
   inset: auto;
-  top: calc(134px + var(--wg-dy));
+  top: calc(158px + var(--wg-dy));
   right: calc(18px - var(--wg-dx));
   width: var(--wg-w);
   height: var(--wg-h);
@@ -524,12 +524,13 @@ body[data-theme='monument'] .ide-start-btn { color: #ffffff; }
 .ide-sec-head { font-size: 10.5px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
 .grade-note { font-size: 10.5px; color: var(--ink-dim); text-align: center; padding: 2px 0; }
 
-/* Interactive Red / Amber / Green color-coded 6-module DNA cards with fused inline diagnostic drawers */
-.chips-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* Interactive Red / Amber / Green color-coded 6-module DNA cards — strict 50%/50% equal width & height */
+.chips-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; width: 100%; }
 .chip-card {
+  width: 100%; min-width: 0; min-height: 54px;
   padding: 7px 8px; border-radius: 11px; border: 1.5px solid var(--line);
   background: rgba(255, 255, 255, 0.04); cursor: pointer;
-  display: flex; flex-direction: column; gap: 3px;
+  display: flex; flex-direction: column; justify-content: center; gap: 4px;
   transition: border-color 150ms var(--ease), background 150ms var(--ease), transform 150ms var(--ease), box-shadow 150ms var(--ease);
 }
 body[data-theme='monument'] .chip-card { background: rgba(255, 255, 255, 0.8); }
@@ -614,6 +615,98 @@ body[data-theme='monument'] .cc-issue { background: rgba(255, 255, 255, 0.9); }
 body[data-theme='monument'] .cc-issue-tip code { background: rgba(43, 36, 64, 0.08); }
 .cc-clean { font-size: 10.5px; font-weight: 600; color: #4ae3ab; padding: 3px 2px; }
 body[data-theme='monument'] .cc-clean { color: #0e7a5a; }
+
+/* Opening Prologue Spotlight, Campaign Evolution Track & 3-Step Studio Growth Coach */
+.prologue-pill {
+  align-self: flex-start; padding: 4px 11px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.06em;
+  background: rgba(246, 196, 69, 0.22); border: 1px solid #f6c445; color: #ffe082;
+}
+body[data-theme='monument'] .prologue-pill { background: rgba(31, 181, 143, 0.16); border-color: #1fb58f; color: #0b6e54; }
+.prologue-steps { display: flex; flex-direction: column; gap: 6px; }
+.ps-item {
+  display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 11px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); font-size: 11.5px; color: var(--ink-dim);
+}
+body[data-theme='monument'] .ps-item { background: rgba(255, 255, 255, 0.65); }
+.ps-item b {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 10.5px var(--mono); border: 1px solid var(--line);
+}
+.ps-item.active { border-color: var(--accent); color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ps-item.active b { background: var(--accent); border-color: var(--accent); color: #161105; }
+body[data-theme='monument'] .ps-item.active b { color: #ffffff; }
+.prologue-cta { width: 100%; align-items: center; text-align: center; padding: 13px 16px; animation: tutGlow 1.9s infinite ease-in-out; }
+.prologue-skip {
+  align-self: center; border: 0; background: transparent; padding: 4px 8px;
+  font-size: 11.5px; color: var(--ink-dim); text-decoration: underline; text-underline-offset: 3px;
+}
+.prologue-skip:hover { color: var(--accent); }
+
+.map-evo-track {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass);
+}
+.evo-node {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px;
+  font-size: 11px; color: var(--ink-dim); background: rgba(255, 255, 255, 0.04); border: 1px solid transparent;
+}
+body[data-theme='monument'] .evo-node { background: rgba(255, 255, 255, 0.7); }
+.evo-node.cur { border-color: var(--accent); color: var(--ink); font-weight: 700; }
+.evo-node.done { background: color-mix(in srgb, var(--accent) 20%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
+.evo-arr { font-style: normal; opacity: 0.35; font-size: 11px; }
+
+.result-prologue-story { padding-top: 8px; border-top: 1px solid var(--line); }
+.prologue-verdict {
+  padding: 11px 14px; border-radius: 13px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, rgba(255, 255, 255, 0.04));
+  display: flex; flex-direction: column; gap: 5px;
+}
+body[data-theme='monument'] .prologue-verdict { background: color-mix(in srgb, var(--accent) 12%, rgba(255, 255, 255, 0.88)); }
+.prologue-verdict b { font-size: 13.5px; color: var(--accent); }
+body[data-theme='monument'] .prologue-verdict b { color: #0d7a5c; }
+.prologue-verdict p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink); }
+.prologue-begin-btn { font-weight: 800; padding: 0 16px; animation: tutGlow 1.8s infinite ease-in-out; }
+
+.tutorial-bar {
+  flex: none; padding: 8px 14px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 24%, var(--studio-panel)), color-mix(in srgb, var(--accent) 10%, var(--studio-panel)));
+  border-bottom: 1.5px solid var(--accent);
+  font-size: 12px;
+}
+.tb-steps { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.tb-steps i {
+  font: 700 10px var(--mono); width: 18px; height: 18px; border-radius: 50%;
+  display: inline-grid; place-items: center; border: 1px solid var(--line); color: var(--ink-dim);
+}
+.tb-steps i.done { background: rgba(46, 212, 154, 0.25); border-color: #2ed49a; color: #2ed49a; }
+body[data-theme='monument'] .tb-steps i.done { color: #0e7a5a; }
+.tb-steps i.cur { background: var(--accent); border-color: var(--accent); color: #161105; }
+body[data-theme='monument'] .tb-steps i.cur { color: #ffffff; }
+.tb-badge {
+  flex: none; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+  background: var(--accent); color: #161105;
+}
+body[data-theme='monument'] .tb-badge { color: #ffffff; }
+.tb-body { flex: 1; min-width: 180px; line-height: 1.4; font-weight: 500; }
+.tb-body code { font: 700 10.5px var(--mono); padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); }
+body[data-theme='monument'] .tb-body code { background: rgba(43, 36, 64, 0.1); }
+.tb-close {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; border: 0;
+  background: transparent; font-size: 11px; color: var(--ink-dim);
+}
+.tb-close:hover { background: rgba(255, 255, 255, 0.14); color: var(--ink); }
+
+@keyframes tutGlow {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 65%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 42%, transparent), 0 6px 20px color-mix(in srgb, var(--accent) 35%, transparent); }
+}
+.tut-pulse {
+  border-color: var(--accent) !important;
+  animation: tutGlow 1.5s infinite ease-in-out !important;
+}
 
 /* Main Code Editor Pane & Classroom Pseudocode <-> Python Bar */
 .ide-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--code-bg); }

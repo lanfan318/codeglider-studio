@@ -116,6 +116,7 @@ export class Hud {
       diagnosis?: FlightDiagnosis;
       mission?: { step: number; titleKey: string; eval: MissionEvaluation; hasNext: boolean };
       trialSkinNameKey?: string;
+      prologue?: boolean;
     } | null,
   ): void {
     const box = document.getElementById('result');
@@ -125,7 +126,8 @@ export class Hud {
       return;
     }
     this.lastResult = r;
-    const isTrial = !!r.trialSkinNameKey;
+    const isPrologue = !!r.prologue;
+    const isTrial = !!r.trialSkinNameKey && !isPrologue;
     const set = (k: string, v: string): void => {
       const el = box.querySelector(`[data-k="${k}"]`);
       if (el) el.textContent = v;
@@ -141,10 +143,26 @@ export class Hud {
     box.classList.toggle('crashed', r.crashed);
 
     const trialNote = document.getElementById('result-trial-note');
+    const prologueStory = document.getElementById('result-prologue-story');
+    const prologueBtn = document.getElementById('result-prologue-begin') as HTMLButtonElement | null;
     const craftBtn = document.getElementById('result-craft') as HTMLButtonElement | null;
     const backBtn = document.getElementById('result-back') as HTMLButtonElement | null;
     const replayBtn = document.getElementById('result-replay') as HTMLButtonElement | null;
     const nextBtn = document.getElementById('result-next') as HTMLButtonElement | null;
+
+    if (prologueStory) {
+      if (isPrologue) {
+        prologueStory.innerHTML = `
+          <div class="prologue-verdict">
+            <b>📉 ${esc(t('prologue.landTitle'))}</b>
+            <p>${fmtTip(t('prologue.landBody'))}</p>
+          </div>`;
+        prologueStory.hidden = false;
+      } else {
+        prologueStory.hidden = true;
+      }
+    }
+    if (prologueBtn) prologueBtn.hidden = !isPrologue;
 
     if (trialNote) {
       if (isTrial && r.trialSkinNameKey) {
@@ -155,12 +173,18 @@ export class Hud {
       }
     }
     if (craftBtn) craftBtn.hidden = !isTrial;
-    if (backBtn) backBtn.textContent = isTrial ? `↩ ${t('showroom.back')}` : t('ui.result.back');
-    if (replayBtn) replayBtn.textContent = isTrial ? `🛸 ${t('showroom.trialAgain')}` : `▶ ${t('game.startAgain')}`;
+    if (backBtn) {
+      backBtn.hidden = isPrologue;
+      backBtn.textContent = isTrial ? `↩ ${t('showroom.back')}` : t('ui.result.back');
+    }
+    if (replayBtn) {
+      replayBtn.textContent = isPrologue ? `⟲ ${t('prologue.flyAgain')}` : isTrial ? `🛸 ${t('showroom.trialAgain')}` : `▶ ${t('game.startAgain')}`;
+      if (isPrologue) replayBtn.classList.remove('on');
+    }
 
     const missionEl = box.querySelector<HTMLElement>('[data-k="r-mission"]');
     if (missionEl) {
-      const m = isTrial ? undefined : r.mission;
+      const m = isTrial || isPrologue ? undefined : r.mission;
       if (!m) {
         missionEl.hidden = true;
         if (nextBtn) nextBtn.hidden = true;
@@ -201,7 +225,7 @@ export class Hud {
 
     const diagEl = box.querySelector<HTMLElement>('[data-k="r-diag"]');
     if (diagEl) {
-      const d = isTrial ? undefined : r.diagnosis;
+      const d = isTrial || isPrologue ? undefined : r.diagnosis;
       if (!d) {
         diagEl.hidden = true;
       } else if (!d.crashed && d.fixes.length === 0 && d.causes.length === 0) {

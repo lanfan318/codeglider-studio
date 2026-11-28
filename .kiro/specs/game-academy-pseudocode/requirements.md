@@ -42,3 +42,8 @@ Created with Kiro spec-driven development to evolve CodeGlider Studio from a sin
 **so that** I can get unstuck incrementally while still having a meaningful gameplay limit.
 - **AC-5.5.1**: Each `MissionDef` defines `rescueSteps: readonly [string, string, string]` progressing monotonically from starter wreck → primary bug fix → `1–2★` gate pass → `3★` reference polish.
 - **AC-5.5.2**: `ProgressState.missionAssistsUsed` persists used charges per mission (`0..3`); clicking `🪄 Assist (remaining/3)` applies the next rescue step in the active view mode (Pseudocode or Python), triggers the 3D Upgrade Ceremony, and disables at `0/3`.
+
+### US-5.6 Opening S-Grade Full-Form Prologue → Downgrade → 3-Step Growth Coach
+**As a** first-time player or student opening CodeGlider,
+**I want** to first test-fly the gleaming S-Grade Royal Gold Full-Form Glider, experience its downgrade to the Stage 1 broken starter plane upon landing, and follow a 3-step highlighted Studio tutorial (`1/3 Inspect Red Module` → `2/3 Refactor/Assist & Watch Upgrade` → `3/3 Launch & Clear`),
+**so that** the core loop ("clean code grows the paper plane") is immediately clear and rewarding from the very first minute, while returning sessions open directly onto the 6-Stage Evolution Map.

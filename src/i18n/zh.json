@@ -147,11 +147,11 @@
   "module.aeroFx.gold_notes.name": "金色音符",
   "module.aeroFx.tesla_vortex.name": "特斯拉涡流",
   "module.aeroFx.math_halo.name": "数学光环",
-  "module.aeroFx.glitch_smoke.name": "故障黑烟",
+  "module.aeroFx.glitch_smoke.name": "乱流尾迹",
   "module.aeroFx.gold_notes.desc": "金色音符飘散",
   "module.aeroFx.tesla_vortex.desc": "电弧涡流",
   "module.aeroFx.math_halo.desc": "环绕的数学光环",
-  "module.aeroFx.glitch_smoke.desc": "故障黑烟",
+  "module.aeroFx.glitch_smoke.desc": "失速乱流风痕",
 
   "hardware.paperclip.label": "红回形针",
   "hardware.sticky_note.label": "便签",
@@ -664,7 +664,7 @@
   "showroom.skin.aegis.tag": "卫语句折出的尖锐长矛机头前方展开六边形青色能量护盾，可在乱流中主动救下一扇规范门。",
   "showroom.skin.aegis.unlock": "用提前返回将嵌套压在 ≤ 3 层，捕获具体 `ValueError` 并记录日志，补齐文档与类型注解。",
   "showroom.skin.chaos.name": "混沌涂鸦残翼",
-  "showroom.skin.chaos.tag": "揉皱的方格作业草稿纸挂满红笔圈改、回形针铁锚与故障黑烟，冲出导轨 28 米即失速坠毁！",
+  "showroom.skin.chaos.tag": "揉皱的方格作业草稿纸挂满红笔圈改、回形针铁锚与失速乱流，冲出导轨 28 米即失速坠毁！",
   "showroom.skin.chaos.unlock": "反面警示教材！当代码堆满深层套娃、`eval()`、`while True`、覆盖内置名与裸 `except: pass` 时就会变成它。",
 
   "editor.viewLabel": "代码展示形式切换",
@@ -674,10 +674,10 @@
   "editor.note.python": "标准 Python 源码模式（修改后右上角纸飞机实时重折升级）",
 
   "module.status.ok": "✓ 达标",
-  "module.status.issues": "⚠ {n} 处问题",
-  "module.status.tips": "⚡ {n} 项优化",
-  "module.status.crash": "⚠ 失速风险",
-  "module.status.gatesMiss": "⚡ 差 {n} 扇门",
+  "module.status.issues": "⚠ {n} 项",
+  "module.status.tips": "⚡ {n} 项",
+  "module.status.crash": "⚠ 失速",
+  "module.status.gatesMiss": "⚡ 差 {n} 门",
   "module.drawer.clean": "该部位代码规范完全达标！点击右上 📖 可查看更高阶折纸形态配方。",
 
   "mission.ui.assistBtn": "求助：自动改一步代码",
@@ -686,5 +686,31 @@
   "mission.ui.assistTip": "点击自动帮你修改一步关键代码（每关限用 3 次）",
   "mission.ui.assistApplied": "🪄 已自动修改第 {step}/{total} 步代码（本关剩余 {left} 次求助）",
 
-  "upgrade.bannerTitle": "座驾进化升级 UPGRADE!"
+  "upgrade.bannerTitle": "座驾进化升级 UPGRADE!",
+
+  "prologue.kicker": "开幕序章 · 满级代码折出的完全体座驾",
+  "prologue.lead": "眼前这架装备能量护盾与鎏金宽翼的 S 级纸飞机，100% 由规范代码折出！先试飞体验完全体威力，再亲手把初始草稿飞机一步步进化回巅峰！",
+  "prologue.step1": "开幕试飞完全体 S 级皇家纸飞机",
+  "prologue.step2": "落地后还原为初始破损草稿座驾（第 1 关）",
+  "prologue.step3": "按引导修改代码，让机头/主翼/护盾逐关进化",
+  "prologue.planeTag": "开幕体验座驾 · 完全体终极形态",
+  "prologue.flyBtn": "第一步：试飞完全体 S 级纸飞机（Space）",
+  "prologue.flySub": "一键起飞穿过全部 5 扇风洞门，感受终极形态",
+  "prologue.skip": "跳过序章，直接进入 6 关进化路线图 →",
+  "prologue.flyBanner": "开幕序章体验中 · 完全体 S 级皇家鎏金纸飞机",
+  "prologue.landTitle": "完全体试飞完成！你的训练机即将还原为「初始草稿版」",
+  "prologue.landBody": "刚才的黄金宽翼、尖锐机头与能量护盾，全靠规范代码折出！接下来我们将从挂着 `5` 枚错误回形针的初始破损纸飞机起步，手把手带你改代码完成第一次进化！",
+  "prologue.beginBtn": "🛠 降级为初始座驾 · 开启第 1 关进化 →",
+  "prologue.flyAgain": "再飞一次完全体",
+  "prologue.downgradedToast": "📉 已切换为第 1 关初始破损飞机，跟着上方 3 步高亮引导让它进化吧！",
+  "prologue.replayTitle": "重温开幕：完全体 S 级纸飞机试飞",
+  "prologue.replayDesc": "重新体验满级完全体开幕试飞 → 降级进化引导",
+  "prologue.replayShort": "重温完全体开幕",
+
+  "tutorial.step1.badge": "引导 1/3 · 查病因",
+  "tutorial.step1.body": "飞机已还原为初始破损版！请先点击左侧发光的红色模块卡片（如 `▲ 机头` 或 `⚙ 挂件`），查看是什么代码问题拖垮了它。",
+  "tutorial.step2.badge": "引导 2/3 · 改代码促进化",
+  "tutorial.step2.body": "找到病因了！按提示修改下方代码，或点击左侧发光的 `🪄 求助：自动改一步代码`，亲眼看看右上角纸飞机翻滚进化！",
+  "tutorial.step3.badge": "引导 3/3 · 起飞闯关",
+  "tutorial.step3.body": "成功进化升级！现在点击右上角发光的 `▶ 开始` 按钮进入风洞试飞，穿过风洞门赢取金星解锁下一关！"
 }

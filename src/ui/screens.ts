@@ -30,6 +30,9 @@ const STAGE_GATE_KEYS = [
 export interface ScreenEvents {
   onNavigate(screen: GameScreen): void;
   onStartCurrent(): void;
+  onLaunchPrologue(): void;
+  onSkipPrologue(): void;
+  onReplayPrologue(): void;
   onOpenLab(): void;
   onSelectMission(step: number): void;
   onToggleUnlockAll(): void;
@@ -49,6 +52,7 @@ export class GameScreens {
   private lastProgress: ProgressState | null = null;
   private lastRoute: 'lab' | 'academy' = 'lab';
   private lastStep = 1;
+  private prologueActive = false;
 
   constructor(private readonly ev: ScreenEvents) {
     this.lobbyEl = document.getElementById('lobby-screen')!;
@@ -59,7 +63,10 @@ export class GameScreens {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       if (!b) return;
       const act = b.dataset.act;
-      if (act === 'start-fly') this.ev.onStartCurrent();
+      if (act === 'prologue-fly') this.ev.onLaunchPrologue();
+      else if (act === 'skip-prologue') this.ev.onSkipPrologue();
+      else if (act === 'replay-prologue') this.ev.onReplayPrologue();
+      else if (act === 'start-fly') this.ev.onStartCurrent();
       else if (act === 'go-map') this.ev.onNavigate('map');
       else if (act === 'go-studio') this.ev.onNavigate('studio');
       else if (act === 'go-lab') this.ev.onOpenLab();
@@ -71,6 +78,7 @@ export class GameScreens {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!b || b.disabled) return;
       if (b.dataset.act === 'back-lobby') this.ev.onNavigate('lobby');
+      else if (b.dataset.act === 'replay-prologue') this.ev.onReplayPrologue();
       else if (b.dataset.act === 'toggle-unlock') this.ev.onToggleUnlockAll();
       else if (b.dataset.act === 'open-hangar') this.ev.onOpenHangar();
       else if (b.dataset.stage) this.ev.onSelectMission(Number(b.dataset.stage));
@@ -99,12 +107,20 @@ export class GameScreens {
     return SHOWROOM_SKINS.find((s) => s.id === this.activeSkinId) ?? SHOWROOM_SKINS[0]!;
   }
 
-  sync(spec: OrigamiChimeraSpec, title: string, progress: ProgressState, route: 'lab' | 'academy', missionStep: number): void {
+  sync(
+    spec: OrigamiChimeraSpec,
+    title: string,
+    progress: ProgressState,
+    route: 'lab' | 'academy',
+    missionStep: number,
+    prologueActive = false,
+  ): void {
     this.lastSpec = spec;
     this.lastTitle = title;
     this.lastProgress = progress;
     this.lastRoute = route;
     this.lastStep = missionStep;
+    this.prologueActive = prologueActive;
     this.renderLobby();
     this.renderMap();
     this.renderShowroom();
@@ -122,6 +138,47 @@ export class GameScreens {
     const spec = this.lastSpec;
     const prog = this.lastProgress;
     if (!spec || !prog) return;
+
+    if (this.prologueActive) {
+      const royalSkin = SHOWROOM_SKINS[0]!;
+      const royalSpec = buildShowroomSpec(royalSkin);
+      this.lobbyEl.innerHTML = `
+        <div class="lobby-left prologue-card">
+          <div class="prologue-pill">✨ ${esc(t('prologue.kicker'))}</div>
+          <div class="lobby-hero">
+            <h1>CodeGlider</h1>
+            <p class="lobby-tag">${esc(t('prologue.lead'))}</p>
+          </div>
+          <div class="prologue-steps">
+            <div class="ps-item active"><b>1</b><span>${esc(t('prologue.step1'))}</span></div>
+            <div class="ps-item"><b>2</b><span>${esc(t('prologue.step2'))}</span></div>
+            <div class="ps-item"><b>3</b><span>${esc(t('prologue.step3'))}</span></div>
+          </div>
+          <div class="lobby-craft prologue-craft">
+            <div class="lc-top">
+              <div class="seal" data-grade="S">S</div>
+              <div class="lc-info">
+                <small>${esc(t('prologue.planeTag'))}</small>
+                <b>${esc(t(royalSkin.nameKey))}</b>
+                <div class="lc-parts">
+                  <span>${esc(t(`module.nose.${royalSpec.base.nose.variant}.name`))}</span><i>·</i>
+                  <span>${esc(t(`module.wings.${royalSpec.base.wings.variant}.name`))}</span><i>·</i>
+                  <span>${esc(t(`module.tail.${royalSpec.base.tail.variant}.name`))}</span><i>·</i>
+                  <span>🛡 + 👑 + 🚀</span>
+                </div>
+              </div>
+            </div>
+            <button type="button" class="game-cta start prologue-cta" data-act="prologue-fly">
+              <span class="cta-main">🚀 ${esc(t('prologue.flyBtn'))}</span>
+              <small>${esc(t('prologue.flySub'))}</small>
+            </button>
+          </div>
+          <button type="button" class="prologue-skip" data-act="skip-prologue">${esc(t('prologue.skip'))}</button>
+        </div>
+        <div class="lobby-hint">🖱 ${esc(t('lobby.dragHint'))}</div>`;
+      return;
+    }
+
     const rank = rankOf(prog);
     const stars = totalStarsOf(prog);
     const maxStars = MISSIONS.length * 3;
@@ -175,9 +232,9 @@ export class GameScreens {
             </div>
           </div>
           <div class="lc-actions">
-            <button type="button" class="game-cta start" data-act="start-fly">
-              <span class="cta-main">▶ ${esc(t('game.start'))}</span>
-              <small>${esc(t('lobby.startSub'))}</small>
+            <button type="button" class="game-cta start" data-act="go-map">
+              <span class="cta-main">🗺 ${esc(t('lobby.card.map.title'))}</span>
+              <small>${esc(t('lobby.card.map.desc', { done: cleared, total: MISSIONS.length }))}</small>
             </button>
             <button type="button" class="game-cta secondary" data-act="go-studio">
               <span class="cta-main">🛠 ${esc(t('lobby.editPlane'))}</span>
@@ -187,11 +244,11 @@ export class GameScreens {
         </div>
 
         <div class="lobby-modes">
-          <button type="button" class="mode-card" data-act="go-map">
-            <span class="mc-icon">🗺</span>
+          <button type="button" class="mode-card" data-act="start-fly">
+            <span class="mc-icon">▶</span>
             <div class="mc-body">
-              <b>${esc(t('lobby.card.map.title'))}</b>
-              <small>${esc(t('lobby.card.map.desc', { done: cleared, total: MISSIONS.length }))}</small>
+              <b>${esc(t('game.start'))} · ${esc(t('lobby.startSub'))}</b>
+              <small>${esc(modeLabel)}</small>
             </div>
             <span class="mc-go">→</span>
           </button>
@@ -203,13 +260,13 @@ export class GameScreens {
             </div>
             <span class="mc-go">→</span>
           </button>
-          <button type="button" class="mode-card accent" data-act="go-showroom">
+          <button type="button" class="mode-card accent" data-act="replay-prologue">
             <span class="mc-icon">✨</span>
             <div class="mc-body">
-              <b>${esc(t('lobby.card.showroom.title'))}</b>
-              <small>${esc(t('lobby.card.showroom.desc'))}</small>
+              <b>${esc(t('prologue.replayTitle'))}</b>
+              <small>${esc(t('prologue.replayDesc'))}</small>
             </div>
-            <span class="mc-badge">${esc(t('game.trial'))}</span>
+            <span class="mc-badge">S</span>
           </button>
         </div>
       </div>
@@ -247,6 +304,15 @@ export class GameScreens {
       </article>`;
     }).join('');
 
+    const evoBar = MISSIONS.map((m, idx) => {
+      const s = prog.missionStars[m.id] ?? 0;
+      const unlocked = m.step === 1 || prog.teacherUnlockAll || (prog.missionStars[MISSIONS[m.step - 2]!.id] ?? 0) >= 1;
+      return `<div class="evo-node${s > 0 ? ' done' : unlocked ? ' cur' : ''}">
+        <span>${STAGE_ICONS[idx]}</span>
+        <b>${m.step}. ${esc(t(m.titleKey))}</b>
+      </div>`;
+    }).join('<i class="evo-arr">➔</i>');
+
     this.mapEl.innerHTML = `
       <div class="map-wrap">
         <header class="map-head">
@@ -256,12 +322,14 @@ export class GameScreens {
             <small>${esc(t('map.subtitle'))}</small>
           </div>
           <div class="map-tools">
+            <button type="button" class="pill" data-act="replay-prologue">🎬 ${esc(t('prologue.replayShort'))}</button>
             <button type="button" class="pill" data-act="open-hangar">${rank.icon} ★ ${stars}/${maxStars} · ${pts} XP</button>
             <button type="button" class="pill${prog.teacherUnlockAll ? ' on' : ''}" data-act="toggle-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">
               ${prog.teacherUnlockAll ? '🔓' : '🔒'} ${esc(t('map.instructor'))}
             </button>
           </div>
         </header>
+        <div class="map-evo-track">${evoBar}</div>
         <div class="map-grid">${cards}</div>
       </div>`;
   }

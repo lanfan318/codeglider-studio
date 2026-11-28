@@ -31,7 +31,7 @@ import { COURSE_FLOOR_Y, METERS_PER_L, RAIL_END_Z, sampleAt, simulateFlight, typ
 import type { CodexExample } from './spec/codex';
 import { buildSpec, buildSpecWithFacts, diagnoseFlight, explainModule, RULES, type Language, type OrigamiChimeraSpec } from './spec/index';
 import { moduleLines, modulesAtLine } from './spec/ownership';
-import { buildShowroomSpec, type ShowroomSkin } from './spec/showroom';
+import { buildShowroomSpec, SHOWROOM_SKINS, type ShowroomSkin } from './spec/showroom';
 import { Hud, type LabelText } from './ui/hud';
 import { Inspector, variantLabel } from './ui/inspector';
 import { ExportModal, GuideDrawer, HangarModal, ImportModal } from './ui/modals';
@@ -56,12 +56,22 @@ const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').ma
 if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
 document.body.dataset.mode = defaults.mode;
 
-function resolveInitialScreen(): GameScreen {
+const hasExplicitTarget =
+  params.has('screen') ||
+  params.has('mission') ||
+  params.has('stage') ||
+  params.has('preset') ||
+  params.has('sample') ||
+  params.get('explode') === '1' ||
+  autoLaunch ||
+  freeze;
+
+function resolveInitialScreen(prog: ProgressState): GameScreen {
   const raw = params.get('screen')?.toLowerCase();
   if (raw === 'lobby' || raw === 'map' || raw === 'studio' || raw === 'showroom') return raw;
   if (params.has('mission') || params.has('stage') || params.has('preset') || params.has('sample')) return 'studio';
-  if (params.get('explode') === '1') return 'lobby';
-  return 'lobby';
+  if (params.get('explode') === '1' || autoLaunch || freeze) return 'lobby';
+  return prog.prologueDone ? 'map' : 'lobby';
 }
 
 const PROGRESS_KEY = 'cg.progress.v1';
@@ -120,7 +130,8 @@ setLang(defaults.lang);
 syncRedPen(defaults.lang);
 
 const state = {
-  screen: resolveInitialScreen() as GameScreen,
+  screen: resolveInitialScreen(progress) as GameScreen,
+  prologueActive: !hasExplicitTarget && !progress.prologueDone,
   route: routeInit.route as AppRoute,
   presetId: defaults.preset as string | null,
   fileName: null as string | null,
@@ -132,7 +143,7 @@ const state = {
   facts: null as CodeFacts | null,
   code: '',
   title: '',
-  /** Spec currently displayed on the 3D stage (equals `spec` except inside Showroom). */
+  /** Spec currently displayed on the 3D stage (equals `spec` except inside Showroom / Opening Prologue). */
   stageSpec: null as OrigamiChimeraSpec | null,
 };
 
@@ -142,6 +153,7 @@ const flight = {
   mode: 'workbench' as FlightMode,
   originScreen: 'studio' as GameScreen,
   trialSkin: null as ShowroomSkin | null,
+  prologue: false,
   track: null as FlightTrack | null,
   grade: 'S',
   ghost: null as GhostInfo | null,
@@ -190,15 +202,27 @@ const widget = new WidgetController({
 });
 
 const screens = new GameScreens({
-  onNavigate: (scr) => setScreen(scr),
+  onNavigate: (scr) => {
+    state.prologueActive = false;
+    setScreen(scr);
+  },
   onStartCurrent: () => launchOwn(),
+  onLaunchPrologue: () => launchPrologue(),
+  onSkipPrologue: () => completePrologueAndStartGrowth(false),
+  onReplayPrologue: () => {
+    state.prologueActive = true;
+    setScreen('lobby');
+  },
   onOpenLab: () => {
+    state.prologueActive = false;
     setRoute('lab');
     setScreen('studio');
   },
   onSelectMission: (step) => {
+    state.prologueActive = false;
     loadMission(step);
     setScreen('studio');
+    if (step === 1 && !progress.tutorialDone) inspector.setTutorialStep(1);
   },
   onToggleUnlockAll: () => toggleTeacherUnlock(),
   onOpenHangar: () => hangarModal.open(),
@@ -256,6 +280,11 @@ const inspector = new Inspector(
     },
     onAssistMission: () => applyMissionAssist(),
     onToggleUnlockAll: () => toggleTeacherUnlock(),
+    onDismissTutorial: () => {
+      progress.tutorialDone = true;
+      saveProgress();
+      inspector.setTutorialStep(0);
+    },
   },
   defaults.mode === 'classroom' ? 'pseudo' : 'code',
 );
@@ -294,13 +323,19 @@ const overlays = [importModal, exportModal, guide, hangarModal];
 
 const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+function syncAllScreens(): void {
+  if (state.spec) {
+    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1, state.prologueActive);
+  }
+}
+
 function toggleTeacherUnlock(): void {
   progress.teacherUnlockAll = !progress.teacherUnlockAll;
   saveProgress();
   if (state.spec && state.facts) {
     const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
     inspector.setRouteState(state.route, activeMission, mEval, progress);
-    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
+    syncAllScreens();
   }
   showToast(t(progress.teacherUnlockAll ? 'mission.ui.unlockedToast' : 'mission.ui.lockedToast'), 2000);
 }
@@ -347,7 +382,7 @@ function applyProgressDelta(delta: ProgressDelta, celebrate = booted): void {
   saveProgress();
   syncHangarPill();
   if (hangarModal.isOpen) hangarModal.relabel();
-  if (state.spec) screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
+  syncAllScreens();
   if (celebrate) showUnlockBanner(delta);
 }
 
@@ -362,7 +397,7 @@ function resetProgress(): void {
   if (state.spec && state.facts) {
     const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
     inspector.setRouteState(state.route, activeMission, mEval, progress);
-    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
+    syncAllScreens();
   }
 }
 
@@ -456,13 +491,19 @@ function setScreen(next: GameScreen): void {
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   popover.close();
   const prev = state.screen;
+  if (next !== 'lobby') state.prologueActive = false;
   state.screen = next;
   syncScreenDom();
+  syncAllScreens();
   if (next === 'showroom') {
     selectModule(null);
     previewShowroomSkin(screens.activeSkin);
+  } else if (next === 'lobby' && state.prologueActive) {
+    selectModule(null);
+    previewShowroomSkin(SHOWROOM_SKINS[0]!);
+    hud.setFlightMode('workbench', false);
   } else {
-    if (prev === 'showroom') restoreOwnGlider();
+    if (prev === 'showroom' || state.stageSpec !== state.spec) restoreOwnGlider();
     hud.setFlightMode('workbench', false);
     if (next === 'studio' && state.spec) widget.resetBaseline(state.spec);
   }
@@ -504,6 +545,7 @@ function applyMissionAssist(): void {
 
 function rebuild(code: string, fromUserEdit = false, forceCeremony = false): void {
   const prevHash = state.spec?.sourceHash;
+  const prevTotal = state.spec?.total ?? 0;
   const { spec: rawSpec, facts } = buildSpecWithFacts(code, { language: state.language });
   const spec: OrigamiChimeraSpec = { ...rawSpec, appearance: rawSpec.base };
   state.spec = spec;
@@ -514,6 +556,9 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
   const missionEval = state.route === 'academy' && activeMission ? activeMission.evaluate(code, facts, spec, null) : null;
   inspector.setRouteState(state.route, activeMission, missionEval, progress);
   inspector.setSpec(spec, state.title);
+  if (fromUserEdit && inspector.currentTutorialStep === 2 && (forceCeremony || spec.total > prevTotal + 0.5)) {
+    inspector.setTutorialStep(3);
+  }
 
   // Keep pinned 3D-part <-> code-line highlights synced live as lines shift!
   if (state.selectedModule) {
@@ -522,7 +567,7 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
     widget.setSelectedPart(state.selectedModule, spec);
   }
 
-  if (state.screen !== 'showroom') {
+  if (state.screen !== 'showroom' && !(state.screen === 'lobby' && state.prologueActive)) {
     state.stageSpec = spec;
     assembler?.update(spec, code, state.title, !fromUserEdit);
     hud.setTelemetry(spec, assembler?.paperclips ?? spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
@@ -540,7 +585,7 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
   popover.refresh(spec, popover.open ? moduleLines(spec, popover.open, facts).lines : undefined);
   applyProgressDelta(recordEvent(progress, { spec }));
   syncHangarPill();
-  screens.sync(spec, state.title, progress, state.route, activeMission?.step ?? 1);
+  syncAllScreens();
 }
 
 function syncCode(): void {
@@ -657,6 +702,9 @@ let hoverSource: '3d' | 'chip' | null = null;
 function selectModule(m: DnaModule | null): void {
   state.selectedModule = m;
   assembler?.setSelected(m);
+  if (m && inspector.currentTutorialStep === 1) {
+    inspector.setTutorialStep(2);
+  }
   if (m && state.spec) {
     const own = moduleLines(state.spec, m, state.facts);
     inspector.pinModuleHighlight(m, own.lines, own.primary, true);
@@ -700,7 +748,8 @@ function hoverModule(m: DnaModule | null, source: '3d' | 'chip', x = 0, y = 0): 
     hud.showTag(null, 0, 0);
     return;
   }
-  const tip = tipFor(m, activeSpec, state.screen === 'showroom' ? null : state.facts);
+  const isShowcase = state.screen === 'showroom' || (state.screen === 'lobby' && state.prologueActive);
+  const tip = tipFor(m, activeSpec, isShowcase ? null : state.facts);
   if (source === 'chip') {
     const chip = document.querySelector<HTMLElement>(`#chips [data-m="${m}"]`);
     const r = chip?.getBoundingClientRect();
@@ -719,8 +768,8 @@ function setTheme(th: ThemeId): void {
   stage?.setTheme(th);
   course?.setTheme(th);
   const spec = state.stageSpec ?? state.spec;
-  if (state.screen === 'showroom') {
-    const sk = screens.activeSkin;
+  if (state.screen === 'showroom' || (state.screen === 'lobby' && state.prologueActive)) {
+    const sk = state.screen === 'showroom' ? screens.activeSkin : SHOWROOM_SKINS[0]!;
     assembler?.setTheme(th, sk.code, `${sk.id}.py`);
   } else if (spec) {
     assembler?.setTheme(th, inspector.code, state.title);
@@ -806,10 +855,11 @@ function captureGhost(): void {
   showToast(t('ui.toast.ghostSaved', { grade: spec.grade, dist: flight.ghost!.track.distanceM.toFixed(0) }), 2600);
 }
 
-function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin | null, origin: GameScreen): void {
+function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin | null, origin: GameScreen, isPrologue = false): void {
   if (!stage || !assembler || !course) return;
   synth.unlock();
   flight.trialSkin = trialSkin;
+  flight.prologue = isPrologue;
   flight.originScreen = origin;
   const track = simulateFlight(spec);
   if (!trialSkin && !flight.ghost && flight.autoGhost && flight.last && flight.last.sourceHash !== spec.sourceHash) {
@@ -829,13 +879,16 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
   flight.mode = 'charging';
   flight.chargeStart = performance.now();
   flight.t = -1;
-  if (trialSkin) {
+  if (isPrologue) {
+    trialBanner.textContent = `✨ ${t('prologue.flyBanner')}`;
+    trialBanner.hidden = false;
+  } else if (trialSkin) {
     trialBanner.textContent = `✨ ${t('showroom.trialBanner', { name: t(trialSkin.nameKey) })}`;
     trialBanner.hidden = false;
   } else {
     trialBanner.hidden = true;
   }
-  hud.setFlightMode('charging', !!trialSkin);
+  hud.setFlightMode('charging', !!trialSkin && !isPrologue);
   syncStageViewport();
   stage.resize();
   stage.setBeat('charging', { snap: freezeAt !== null });
@@ -847,11 +900,43 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
 /** `▶ 开始`: launches the player's own current glider! */
 function launchOwn(): void {
   syncCode();
-  if (state.screen === 'showroom') restoreOwnGlider();
+  if (inspector.currentTutorialStep === 3) {
+    progress.tutorialDone = true;
+    saveProgress();
+    inspector.setTutorialStep(0);
+  }
+  if (state.screen === 'showroom' || (state.screen === 'lobby' && state.prologueActive)) restoreOwnGlider();
   const spec = state.spec;
   if (!spec) return;
   const origin: GameScreen = state.screen === 'lobby' ? 'lobby' : 'studio';
-  beginFlightWithSpec(spec, null, origin);
+  beginFlightWithSpec(spec, null, origin, false);
+}
+
+/** `🚀 开幕试飞`: launches the Ultimate S-Grade Royal Glider before downgrading to Stage 1 starter! */
+function launchPrologue(): void {
+  const royalSkin = SHOWROOM_SKINS[0]!;
+  previewShowroomSkin(royalSkin);
+  const spec = state.stageSpec;
+  if (!spec) return;
+  beginFlightWithSpec(spec, royalSkin, 'lobby', true);
+}
+
+/** Completes Prologue, downgrades glider to Stage 1 broken starter, and opens 3-step guided Studio (or Campaign Map). */
+function completePrologueAndStartGrowth(enterStage1 = true): void {
+  progress.prologueDone = true;
+  saveProgress();
+  state.prologueActive = false;
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
+  if (enterStage1) {
+    loadMission(1, !missionDrafts[MISSIONS[0]!.id]);
+    setScreen('studio');
+    restoreOwnGlider();
+    synth.clink();
+    inspector.setTutorialStep(1);
+    showToast(t('prologue.downgradedToast'), 3400);
+  } else {
+    setScreen('map');
+  }
 }
 
 /** `🛸 试飞`: launches a Legendary Showroom skin in isolated Trial Mode! */
@@ -859,11 +944,12 @@ function launchTrial(skin: ShowroomSkin): void {
   previewShowroomSkin(skin);
   const spec = state.stageSpec;
   if (!spec) return;
-  beginFlightWithSpec(spec, skin, 'showroom');
+  beginFlightWithSpec(spec, skin, 'showroom', false);
 }
 
 function launch(): void {
-  if (state.screen === 'showroom' || flight.trialSkin) launchTrial(flight.trialSkin ?? screens.activeSkin);
+  if ((state.screen === 'lobby' && state.prologueActive) || flight.prologue) launchPrologue();
+  else if (state.screen === 'showroom' || flight.trialSkin) launchTrial(flight.trialSkin ?? screens.activeSkin);
   else launchOwn();
 }
 
@@ -873,7 +959,7 @@ function startFlying(now: number): void {
   flight.mode = 'flying';
   flight.start = now;
   stage.setBeat('flying', { snap: freezeAt !== null });
-  hud.setFlightMode('flying', !!flight.trialSkin);
+  hud.setFlightMode('flying', !!flight.trialSkin && !flight.prologue);
   synth.startFlight(flight.track, activeSpec.grade, activeSpec.base.aeroFx.rootMidi, flight.trialSkin ? null : (flight.ghost?.track ?? null));
 }
 
@@ -881,9 +967,23 @@ function land(): void {
   const tr = flight.track;
   if (!stage || !tr) return;
   flight.mode = 'landed';
+  trialBanner.hidden = true;
   stage.setBeat('landed', { crashed: tr.crashed });
-  hud.setFlightMode('landed', !!flight.trialSkin);
+  hud.setFlightMode('landed', !!flight.trialSkin && !flight.prologue);
   hud.setDistance(tr.distanceM);
+
+  if (flight.prologue) {
+    hud.showResult({
+      grade: flight.grade,
+      distanceM: tr.distanceM,
+      gatesPassed: tr.gatesPassed,
+      crashed: tr.crashed,
+      ghostDelta: null,
+      trialSkinNameKey: flight.trialSkin?.nameKey,
+      prologue: true,
+    });
+    return;
+  }
 
   if (flight.trialSkin) {
     hud.showResult({
@@ -913,7 +1013,7 @@ function land(): void {
     });
     applyProgressDelta(delta, true);
     if (state.facts) inspector.setRouteState(state.route, activeMission, missionEval, progress);
-    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
+    syncAllScreens();
   }
   hud.showResult({
     grade: flight.grade,
@@ -937,8 +1037,10 @@ function land(): void {
 
 function returnToWorkbench(snapCamera = false): void {
   if (!stage || !assembler || !course || flight.mode === 'workbench') return;
-  const wasTrial = !!flight.trialSkin;
+  const wasPrologue = flight.prologue;
+  const wasTrial = !!flight.trialSkin && !wasPrologue;
   flight.mode = 'workbench';
+  flight.prologue = false;
   flight.t = -1;
   trialBanner.hidden = true;
   assembler.flying = false;
@@ -946,7 +1048,12 @@ function returnToWorkbench(snapCamera = false): void {
   stage.anchor.rotation.set(0, 0, 0);
   course.setTrack(null);
   stage.setBeat('returning', { snap: snapCamera });
-  if (wasTrial) {
+  if (wasPrologue) {
+    flight.trialSkin = null;
+    state.screen = 'lobby';
+    syncScreenDom();
+    previewShowroomSkin(SHOWROOM_SKINS[0]!);
+  } else if (wasTrial) {
     flight.trialSkin = null;
     state.screen = 'showroom';
     syncScreenDom();
@@ -1008,6 +1115,7 @@ $('eq-btn').addEventListener('click', () => {
   synth.cycleTimbre();
   syncAudioHud();
 });
+$('result-prologue-begin').addEventListener('click', () => completePrologueAndStartGrowth(true));
 $('result-next').addEventListener('click', () => {
   if (activeMission && activeMission.step < MISSIONS.length) {
     loadMission(activeMission.step + 1);
@@ -1143,9 +1251,9 @@ if (stage) {
     if (state.screen === 'studio') {
       // In Code Studio: clicking Nose / Wings / Tail immediately pins & scrolls to its owning code lines!
       selectModule(state.selectedModule === hovered ? null : hovered);
-    } else if (state.screen === 'lobby' && state.spec) {
+    } else if (state.screen === 'lobby' && activeSpec) {
       selectModule(hovered);
-      popover.show(hovered, state.spec, { x: e.clientX, y: e.clientY }, moduleLines(state.spec, hovered, state.facts).lines);
+      popover.show(hovered, activeSpec, { x: e.clientX, y: e.clientY }, state.prologueActive ? [] : moduleLines(activeSpec, hovered, state.facts).lines);
     }
   });
 }
@@ -1207,6 +1315,9 @@ if (autoLaunch) launch();
   setRoute,
   loadMission,
   applyMissionAssist,
+  launchPrologue,
+  completePrologue: () => completePrologueAndStartGrowth(true),
+  tutorialStep: () => inspector.currentTutorialStep,
   setCodeView: (v: 'pseudo' | 'code') => inspector.setCodeView(v),
   codeView: () => inspector.activeCodeView,
   selectModule,

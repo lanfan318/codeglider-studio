@@ -828,8 +828,13 @@ export class Stage {
     this.resize();
   }
 
+  get isWidgetMode(): boolean {
+    return this.widgetMode;
+  }
+
   /** Tightens framing and renders on a 100% transparent backdrop when floating in the top-right of Code Studio. */
   setWidgetMode(on: boolean): void {
+    if (this.widgetMode !== on) this.arcs.clear();
     this.widgetMode = on;
     this.syncEnvVisibility();
     const baseZoom = on ? 0.64 : 1;

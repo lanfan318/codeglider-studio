@@ -80,6 +80,8 @@ export interface ProgressState {
   bestDistanceM: number;
   flightsCompleted: number;
   teacherUnlockAll: boolean;
+  prologueDone?: boolean;
+  tutorialDone?: boolean;
 }
 
 export interface ProgressDelta {
@@ -99,6 +101,8 @@ export function emptyProgress(): ProgressState {
     bestDistanceM: 0,
     flightsCompleted: 0,
     teacherUnlockAll: false,
+    prologueDone: false,
+    tutorialDone: false,
   };
 }
 
@@ -130,6 +134,8 @@ export function parseProgress(raw: string | null | undefined): ProgressState {
       bestDistanceM: typeof p.bestDistanceM === 'number' && Number.isFinite(p.bestDistanceM) ? Math.max(0, p.bestDistanceM) : 0,
       flightsCompleted: typeof p.flightsCompleted === 'number' && Number.isFinite(p.flightsCompleted) ? Math.max(0, Math.floor(p.flightsCompleted)) : 0,
       teacherUnlockAll: !!p.teacherUnlockAll,
+      prologueDone: !!p.prologueDone,
+      tutorialDone: !!p.tutorialDone,
     };
   } catch {
     return emptyProgress();

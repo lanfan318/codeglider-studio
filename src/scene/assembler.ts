@@ -769,9 +769,9 @@ export class Assembler {
       this.flying ? 0 : 0.1 + 0.16 * Math.sin(t * 0.22) * motion,
       0.03 * Math.sin(t * 0.7) * motion + upRoll,
     );
-    if (!this.flying) this.stage.followShadow(0, -0.08, this.root.rotation.y, bob);
-    // The workbench trail preview points straight at the chase camera; the flight course draws its own trail.
-    this.fx.group.visible = !this.flying;
+    if (!this.flying && !this.stage.isWidgetMode) this.stage.followShadow(0, -0.08, this.root.rotation.y, bob);
+    // Keep the Code Studio floating companion strictly clean (plane only, no trailing wake); show trail preview on the full-screen workbench.
+    this.fx.group.visible = !this.flying && !this.stage.isWidgetMode;
 
     const step = Math.min(dt, 1 / 20);
     for (const n of this.nodes.values()) {

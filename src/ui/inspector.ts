@@ -106,7 +106,7 @@ function moduleHealthOf(spec: OrigamiChimeraSpec, m: DnaModule): ModuleHealth {
     if (hasErr) {
       return {
         state: 'err',
-        badge: clips > 0 ? `📎 ${clips} · ${t('module.status.issues', { n: Math.max(1, issues.length) })}` : t('module.status.issues', { n: Math.max(1, issues.length) }),
+        badge: t('module.status.issues', { n: Math.max(1, issues.length) }),
         issues,
       };
     }
@@ -169,6 +169,8 @@ export interface InspectorEvents {
   onAssistMission?(): void;
   /** Teacher unlock-all stages toggled. */
   onToggleUnlockAll?(): void;
+  /** Dismiss 3-step onboarding coach. */
+  onDismissTutorial?(): void;
 }
 
 export class Inspector {
@@ -183,7 +185,9 @@ export class Inspector {
   private readonly subtitle: HTMLElement;
   private readonly dimStrip: HTMLElement;
   private readonly gradeNote: HTMLElement;
+  private readonly tutorialBar: HTMLElement;
   private readonly editorBar: HTMLElement;
+  private readonly startBtn: HTMLButtonElement;
   private readonly partBar: HTMLElement;
   private readonly gutter: HTMLElement;
   private readonly gutterInner: HTMLElement;
@@ -213,6 +217,7 @@ export class Inspector {
   private activeMissionEval: MissionEvaluation | null = null;
   private progress: ProgressState | null = null;
   private hintOpen = false;
+  private tutorialStep: 0 | 1 | 2 | 3 = 0;
 
   constructor(
     root: HTMLElement,
@@ -232,7 +237,9 @@ export class Inspector {
     this.subtitle = q('#subtitle');
     this.dimStrip = q('#dim-strip');
     this.gradeNote = q('#grade-note');
+    this.tutorialBar = q('#tutorial-bar');
     this.editorBar = q('#editor-bar');
+    this.startBtn = q<HTMLButtonElement>('#studio-start-btn');
     this.partBar = q('#part-link-bar');
     this.gutter = q('#code-gutter');
     this.gutterInner = document.createElement('div');
@@ -268,6 +275,12 @@ export class Inspector {
       if (!b) return;
       const next = b.dataset.cview as CodeViewMode;
       if (next === 'pseudo' || next === 'code') this.setCodeView(next);
+    });
+
+    this.tutorialBar.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-tact]');
+      if (!b) return;
+      if (b.dataset.tact === 'dismiss') this.ev.onDismissTutorial?.();
     });
 
     this.partBar.addEventListener('click', (e) => {
@@ -339,6 +352,37 @@ export class Inspector {
 
   get activeCodeView(): CodeViewMode {
     return this.isPseudoActive ? 'pseudo' : 'code';
+  }
+
+  get currentTutorialStep(): 0 | 1 | 2 | 3 {
+    return this.tutorialStep;
+  }
+
+  setTutorialStep(step: 0 | 1 | 2 | 3): void {
+    this.tutorialStep = step;
+    this.renderTutorialBar();
+    this.renderChips();
+    if (this.route === 'academy') this.renderAcademyBar();
+    this.startBtn.classList.toggle('tut-pulse', step === 3);
+  }
+
+  private renderTutorialBar(): void {
+    const step = this.tutorialStep;
+    if (step === 0) {
+      this.tutorialBar.hidden = true;
+      return;
+    }
+    const badgeKey = `tutorial.step${step}.badge`;
+    const bodyKey = `tutorial.step${step}.body`;
+    const dots = [1, 2, 3]
+      .map((n) => `<i class="${n < step ? 'done' : n === step ? 'cur' : ''}">${n < step ? '✓' : n}</i>`)
+      .join('');
+    this.tutorialBar.innerHTML = `
+      <div class="tb-steps">${dots}</div>
+      <span class="tb-badge">${esc(t(badgeKey))}</span>
+      <span class="tb-body">${fmtTip(t(bodyKey))}</span>
+      <button type="button" class="tb-close" data-tact="dismiss" title="${esc(t('ui.close'))}">✕</button>`;
+    this.tutorialBar.hidden = false;
   }
 
   /** Switches between Classroom Chinese Pseudocode (`pseudo`) and standard Python (`code`) while keeping 1:1 line sync. */
@@ -527,7 +571,7 @@ export class Inspector {
         <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
         <ul class="ac-checks">${checksHtml}</ul>
         <div class="ac-assist-row">
-          <button type="button" class="ac-assist-btn${left <= 0 ? ' empty' : ''}" data-act="m-assist"${assistDisabled ? ' disabled' : ''} title="${esc(t('mission.ui.assistTip'))}">
+          <button type="button" class="ac-assist-btn${left <= 0 ? ' empty' : ''}${this.tutorialStep === 2 && !assistDisabled ? ' tut-pulse' : ''}" data-act="m-assist"${assistDisabled ? ' disabled' : ''} title="${esc(t('mission.ui.assistTip'))}">
             <span>🪄 ${esc(t(left <= 0 ? 'mission.ui.assistEmpty' : alreadySolved ? 'mission.ui.assistSolved' : 'mission.ui.assistBtn'))}</span>
             <b class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</b>
           </button>
@@ -571,7 +615,8 @@ export class Inspector {
       const e = explainModule(spec, m);
       const variant = variantLabel(m, e.variant, spec);
       const health = moduleHealthOf(spec, m);
-      const cls = `chip-card mod-${health.state}${active ? ' active' : ''}`;
+      const tutPulse = this.tutorialStep === 1 && health.state === 'err' && !active ? ' tut-pulse' : '';
+      const cls = `chip-card mod-${health.state}${active ? ' active' : ''}${tutPulse}`;
       const driver = e.driver === 'grade' ? `${t('dim.grade.name')} ${spec.grade}` : `${t(`dim.${e.driver}.name`)} ${Math.round(e.driverScore)}`;
 
       let drawer = '';
@@ -614,6 +659,7 @@ export class Inspector {
 
   relabel(): void {
     this.renderSamples();
+    this.renderTutorialBar();
     this.renderEditorBar();
     this.renderChips();
     if (this.route === 'academy') this.renderAcademyBar();
@@ -844,7 +890,11 @@ export class Inspector {
 }
 
 export function variantLabel(m: DnaModule, raw: string, spec: OrigamiChimeraSpec): string {
-  if (m === 'hardware') return t('ui.tip.items', { count: spec.base.hardware.items.length });
+  if (m === 'hardware') {
+    const clips = spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((s, i) => s + i.count, 0);
+    const base = t('ui.tip.items', { count: spec.base.hardware.items.length });
+    return clips > 0 ? `${base} · 📎${clips}` : base;
+  }
   if (m === 'aeroFx') {
     const trail = spec.base.aeroFx.trailStyle;
     return `${t(`module.aeroFx.${trail}.name`)} · ${spec.base.aeroFx.scale}`;

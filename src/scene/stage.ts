@@ -55,6 +55,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../analysis/hash';
 import { brassMaterial } from './materials/paperMaterial';
+import { getStageRealm, type StageRealmId } from './stageRealms';
 import { THEMES, type ThemeDef, type ThemeId } from './themes';
 import { ArcPool, BLOOM_LAYER } from './vfx';
 
@@ -325,6 +326,8 @@ export class Stage {
   private readonly moteBase: { x: number; y: number; z: number; sp: number; ph: number }[] = [];
   private readonly atelierProps = new Group();
   private readonly monumentProps = new Group();
+  private monumentBgMesh: Mesh | null = null;
+  private realm: StageRealmId | null = null;
   private readonly shadow: Mesh;
   private readonly shadowCanvas: HTMLCanvasElement;
   private readonly shadowTex: CanvasTexture;
@@ -650,6 +653,7 @@ export class Stage {
       parts.push(colored(spire, colors[(i + 4) % colors.length]!));
     }
     const mesh = new Mesh(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!, new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02, flatShading: true }));
+    this.monumentBgMesh = mesh;
     this.monumentProps.add(mesh);
 
     // Sculpted 3-tier Monument Valley ivory plinth with delicate jade inlay ring.
@@ -701,48 +705,66 @@ export class Stage {
   // ------------------------------------------------------------------ public API
 
   setTheme(id: ThemeId): void {
-    const t = THEMES[id];
-    this.theme = t;
-    const set = (l: DirectionalLight, d: ThemeDef['key']): void => {
-      l.color.set(d.color);
+    this.theme = THEMES[id];
+    this.applyThemeAndRealm();
+  }
+
+  /** Switches the active Flight Academy Stage Realm (1..6), or null for Open Lab / Showroom default backdrop. */
+  setRealm(step: StageRealmId | null): void {
+    if (this.realm === step) return;
+    this.realm = step;
+    this.applyThemeAndRealm();
+  }
+
+  private applyThemeAndRealm(): void {
+    const t = this.theme;
+    const id = t.id;
+    const realmDef = getStageRealm(this.realm);
+    const rp = realmDef ? realmDef.palettes[id] : null;
+    const set = (l: DirectionalLight, d: ThemeDef['key'], colorOverride?: string): void => {
+      l.color.set(colorOverride ?? d.color);
       l.intensity = d.intensity;
       l.position.set(...d.dir);
       l.target.position.set(0, 0, 0);
     };
-    set(this.key, t.key);
-    set(this.rim, t.rim);
+    set(this.key, t.key, rp?.keyColor);
+    set(this.rim, t.rim, rp?.rimColor);
     set(this.fill, t.fill);
-    this.hemi.color.set(t.hemi.sky);
-    this.hemi.groundColor.set(t.hemi.ground);
+    this.hemi.color.set(rp?.hemiSky ?? t.hemi.sky);
+    this.hemi.groundColor.set(rp?.hemiGround ?? t.hemi.ground);
     this.hemi.intensity = t.hemi.intensity;
     this.scene.environmentIntensity = t.env;
     this.renderer.toneMappingExposure = t.exposure;
-    this.scene.fog = new FogExp2(t.fog.color, t.fog.density);
+    const fogColor = rp?.fog.color ?? t.fog.color;
+    const fogDensity = rp?.fog.density ?? t.fog.density;
+    this.scene.fog = new FogExp2(fogColor, fogDensity);
     const u = (this.sky.material as ShaderMaterial).uniforms;
     u.uMode!.value = id === 'monument' ? 1 : 0;
-    const [a0, a1, a2] = THEMES.atelier.sky;
-    u.uA0!.value.set(a0);
-    u.uA1!.value.set(a1);
-    u.uA2!.value.set(a2);
-    const [b0, b1, b2, b3] = THEMES.monument.sky;
-    u.uB0!.value.set(b0);
-    u.uB1!.value.set(b1);
-    u.uB2!.value.set(b2);
-    u.uB3!.value.set(b3);
+    const [a0, a1, a2] = id === 'atelier' && rp ? rp.sky : THEMES.atelier.sky;
+    u.uA0!.value.set(a0!);
+    u.uA1!.value.set(a1!);
+    u.uA2!.value.set(a2!);
+    const [b0, b1, b2, b3] = id === 'monument' && rp ? rp.sky : THEMES.monument.sky;
+    u.uB0!.value.set(b0!);
+    u.uB1!.value.set(b1!);
+    u.uB2!.value.set(b2!);
+    u.uB3!.value.set(b3!);
     (this.sky.material as ShaderMaterial).fog = false;
     const floorMat = this.floor.material as MeshStandardMaterial;
-    floorMat.map = id === 'monument' ? null : this.atelierFloorTex;
-    floorMat.color.set(id === 'monument' ? '#816896' : '#ffffff');
-    floorMat.roughness = id === 'monument' ? 0.92 : 0.76;
+    floorMat.map = id === 'monument' || rp ? null : this.atelierFloorTex;
+    floorMat.color.set(rp ? rp.floorColor : id === 'monument' ? '#816896' : '#ffffff');
+    floorMat.roughness = id === 'monument' ? 0.92 : 0.78;
     floorMat.needsUpdate = true;
-    (this.grid.material as LineBasicMaterial).color.set(id === 'monument' ? '#fbe6c8' : '#2d6cdf');
-    (this.grid.material as LineBasicMaterial).opacity = id === 'monument' ? 0.14 : 0.2;
-    this.grid.visible = id === 'monument';
+    (this.grid.material as LineBasicMaterial).color.set(rp ? rp.gridColor : id === 'monument' ? '#fbe6c8' : '#2d6cdf');
+    (this.grid.material as LineBasicMaterial).opacity = rp ? (id === 'monument' ? 0.2 : 0.24) : id === 'monument' ? 0.14 : 0.2;
+    this.grid.visible = id === 'monument' || !!rp;
     const moteMat = this.motes.material as PointsMaterial;
-    moteMat.color.set(id === 'monument' ? '#fff3dc' : '#ffdca2');
-    moteMat.opacity = id === 'monument' ? 0.42 : 0.48;
+    moteMat.color.set(rp ? rp.moteColor : id === 'monument' ? '#fff3dc' : '#ffdca2');
+    moteMat.size = realmDef?.weather === 'snow' ? 0.052 : realmDef?.weather === 'embers' ? 0.056 : 0.044;
+    moteMat.opacity = rp ? 0.65 : id === 'monument' ? 0.42 : 0.48;
     this.atelierProps.visible = id === 'atelier';
     this.monumentProps.visible = id === 'monument';
+    if (this.monumentBgMesh) this.monumentBgMesh.visible = !rp;
     (this.shadow.material as MeshBasicMaterial).opacity = id === 'monument' ? 0.4 : 0.75;
     (this.shadow.material as MeshBasicMaterial).color.set(id === 'monument' ? '#4a3a5a' : '#05070c');
     this.syncEnvVisibility();
@@ -753,14 +775,16 @@ export class Stage {
   private syncEnvVisibility(): void {
     const w = this.widgetMode;
     const id = this.theme.id;
+    const rp = getStageRealm(this.realm)?.palettes[id] ?? null;
     this.sky.visible = !w;
     this.floor.visible = !w;
-    this.grid.visible = !w && id === 'monument';
+    this.grid.visible = !w && (id === 'monument' || !!rp);
     this.motes.visible = !w;
     this.shadow.visible = !w;
     this.atelierProps.visible = !w && id === 'atelier';
     this.monumentProps.visible = !w && id === 'monument';
-    this.scene.fog = w ? null : new FogExp2(this.theme.fog.color, this.theme.fog.density);
+    if (this.monumentBgMesh) this.monumentBgMesh.visible = !w && id === 'monument' && !rp;
+    this.scene.fog = w ? null : new FogExp2(rp?.fog.color ?? this.theme.fog.color, rp?.fog.density ?? this.theme.fog.density);
   }
 
   /** Draws the glider silhouette (XZ projection of its triangles) into the contact-shadow texture. */
@@ -1054,13 +1078,36 @@ export class Stage {
     }
 
     (this.sky.material as ShaderMaterial).uniforms.uTime!.value = reduceMotion ? 0 : t;
-    // Gentle laminar drift of ambient wind-tunnel dust motes.
+    // Per-realm atmospheric weather motion (embers rise, canyon wind races, glacier snow falls, thermals float, sparks jitter, stars orbit).
     const mt = reduceMotion ? 0 : t;
+    const weather = getStageRealm(this.realm)?.weather ?? null;
     for (let i = 0; i < this.moteBase.length; i++) {
       const b = this.moteBase[i]!;
-      const z = -4.2 + ((((b.z + 4.2 + mt * b.sp) % 7.2) + 7.2) % 7.2);
-      const y = b.y + Math.sin(mt * 0.7 + b.ph) * 0.08;
-      const x = b.x + Math.cos(mt * 0.45 + b.ph) * 0.06;
+      let x = b.x + Math.cos(mt * 0.45 + b.ph) * 0.06;
+      let y = b.y + Math.sin(mt * 0.7 + b.ph) * 0.08;
+      let z = -4.2 + ((((b.z + 4.2 + mt * b.sp) % 7.2) + 7.2) % 7.2);
+      if (weather === 'embers') {
+        y = FLOOR_Y + 0.08 + ((((b.y - FLOOR_Y + mt * (0.45 + b.sp)) % 2.6) + 2.6) % 2.6);
+        x = b.x + Math.sin(mt * 2.1 + b.ph) * 0.16;
+      } else if (weather === 'wind') {
+        z = -4.2 + ((((b.z + 4.2 - mt * (1.8 + b.sp * 3.0)) % 7.2) + 7.2) % 7.2);
+        x = b.x + Math.sin(mt * 2.5 + b.ph) * 0.35;
+      } else if (weather === 'snow') {
+        y = FLOOR_Y + 0.08 + ((((b.y - FLOOR_Y - mt * (0.32 + b.sp * 0.6)) % 2.6) + 2.6) % 2.6);
+        x = b.x + Math.sin(mt * 0.9 + b.ph) * 0.24;
+      } else if (weather === 'clouds') {
+        y = FLOOR_Y + 0.15 + ((((b.y - FLOOR_Y + mt * 0.22) % 2.6) + 2.6) % 2.6);
+        x = b.x + Math.cos(mt * 0.5 + b.ph) * 0.18;
+      } else if (weather === 'sparks') {
+        x = b.x + Math.sin(mt * 9.5 + b.ph * 5) * 0.09;
+        y = b.y + Math.cos(mt * 8.2 + b.ph * 3) * 0.1;
+      } else if (weather === 'starlight') {
+        const ang = mt * 0.14 + b.ph;
+        const rad = Math.hypot(b.x, b.z) * 0.95;
+        x = Math.cos(ang) * rad;
+        z = Math.sin(ang) * rad;
+        y = b.y + Math.sin(mt * 0.8 + b.ph) * 0.14;
+      }
       this.motePos[i * 3] = x;
       this.motePos[i * 3 + 1] = y;
       this.motePos[i * 3 + 2] = z;

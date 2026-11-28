@@ -290,11 +290,13 @@ export function createShieldMaterial(): ShaderMaterial {
         vec2 a = mod(p, r) - h;
         vec2 b = mod(p - h, r) - h;
         vec2 g = dot(a, a) < dot(b, b) ? a : b;
-        float edge = smoothstep(0.42, 0.5, hexDist(g));
-        float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
-        float pulse = 0.6 + 0.4 * sin(uTime * 2.4 - length(vUv - 0.5) * 18.0);
-        float alpha = (edge * (0.35 + 0.45 * pulse) + fres * 0.55 + 0.05) * uOpacity;
-        gl_FragColor = vec4(uColor * (0.6 + edge * 1.4), alpha);
+        float edge = smoothstep(0.41, 0.5, hexDist(g));
+        float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.9);
+        float distR = length(vUv - 0.5);
+        float wave = pow(0.5 + 0.5 * sin(uTime * 5.2 - distR * 22.0), 3.0);
+        float alpha = (edge * (0.38 + 0.48 * wave) + fres * 0.62 + wave * 0.16) * uOpacity;
+        vec3 col = mix(uColor, vec3(1.0), wave * 0.25);
+        gl_FragColor = vec4(col * (0.72 + edge * 1.15), clamp(alpha, 0.0, 0.9));
       }`,
     transparent: true,
     depthWrite: false,

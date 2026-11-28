@@ -248,14 +248,93 @@ function createAfterburnerPlume(opts: {
   return { group, uniforms };
 }
 
-/** Tailored translucent aerodynamic nose bow-shield shader (replaces the shared round nose sphere). */
-function createAeroShieldShader(colorA: string, colorB: string, theme: ThemeId): ShaderMaterial {
+/** Curved parabolic aerodynamic bow-shock dome geometry wrapping forward around the nose (+Z). */
+function createBowDomeGeometry(radius: number, length: number, radialSegs = 24, rings = 14): BufferGeometry {
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const idx: number[] = [];
+  // v = 0 at sharp rounded apex (z = +length*0.55), v = 1 at flared trailing edge (z = -length*0.45)
+  for (let r = 0; r <= rings; r++) {
+    const v = r / rings;
+    // Parabolic aerodynamic shock profile: r(v) = radius * sin(v * PI/2)^0.78
+    const rad = radius * Math.pow(Math.sin(v * Math.PI * 0.5), 0.78);
+    const z = length * (0.52 - v);
+    for (let s = 0; s <= radialSegs; s++) {
+      const u = s / radialSegs;
+      const ang = u * Math.PI * 2;
+      pos.push(Math.cos(ang) * rad, Math.sin(ang) * rad * 0.86, z);
+      uvs.push(u, v);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let r = 0; r < rings; r++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Curved aerodynamic wind-deflection slipstream ribbon peeling backward from the nose apex. */
+function createSlipstreamArcGeometry(angle: number, spread: number, length: number, width: number, twist = 0): BufferGeometry {
+  const segs = 22;
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const idx: number[] = [];
+  const dirX = Math.cos(angle);
+  const dirY = Math.sin(angle);
+  const perpX = -dirY;
+  const perpY = dirX;
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs; // 0 at apex -> 1 swept aft past wings
+    const a = angle + twist * u * u;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const px = -dy;
+    const py = dx;
+    const rad = 0.01 + spread * Math.pow(u, 0.72);
+    const cx = dx * rad;
+    const cy = dy * rad * 0.76;
+    const cz = 0.05 - u * length;
+    const w = width * Math.sin(Math.PI * Math.pow(u, 0.75)) * (1 - u * 0.35);
+    pos.push(cx - px * w, cy - py * w, cz, cx + px * w, cy + py * w, cz);
+    uvs.push(u, 0, u, 1);
+    if (i < segs) {
+      const v = i * 2;
+      idx.push(v, v + 1, v + 3, v, v + 3, v + 2);
+    }
+  }
+  void dirX;
+  void dirY;
+  void perpX;
+  void perpY;
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Next-gen aerodynamic hex-honeycomb + high-speed flowing wind-shock energy shield shader. */
+function createAeroShieldShader(colorA: string, colorB: string, theme: ThemeId, hexDensity = 12): ShaderMaterial {
   const isLight = theme === 'monument';
   return new ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
+      uSpeed: { value: 1 },
       uA: { value: new Color(colorA) },
       uB: { value: new Color(colorB) },
+      uHex: { value: hexDensity },
       uLightBg: { value: isLight ? 1 : 0 },
     },
     vertexShader: /* glsl */ `
@@ -271,20 +350,85 @@ function createAeroShieldShader(colorA: string, colorB: string, theme: ThemeId):
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uSpeed;
       uniform vec3 uA;
       uniform vec3 uB;
+      uniform float uHex;
       uniform float uLightBg;
       varying vec2 vUv;
       varying vec3 vN;
       varying vec3 vV;
+
+      float hexDist(vec2 p) {
+        p = abs(p);
+        return max(dot(p, normalize(vec2(1.0, 1.7320508))), p.x);
+      }
+      float hexGrid(vec2 uv) {
+        vec2 r = vec2(1.0, 1.7320508);
+        vec2 h = r * 0.5;
+        vec2 a = mod(uv, r) - h;
+        vec2 b = mod(uv - h, r) - h;
+        vec2 g = dot(a, a) < dot(b, b) ? a : b;
+        return smoothstep(0.41, 0.495, hexDist(g));
+      }
+
       void main() {
-        float fres = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.25);
-        float scan = smoothstep(0.8, 0.99, 0.5 + 0.5 * sin(vUv.y * 42.0 - uTime * 5.2));
-        float rib = smoothstep(0.88, 0.99, abs(sin(vUv.x * 18.85)));
-        float edgeFade = smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-        vec3 col = mix(uA, uB, vUv.y + 0.22 * scan);
-        float alpha = (fres * 0.62 + scan * 0.18 + rib * 0.24 + 0.04) * edgeFade * mix(0.68, 0.72, uLightBg);
-        gl_FragColor = vec4(col * mix(0.95, 1.02, uLightBg), clamp(alpha, 0.0, 0.78));
+        float v = vUv.y; // 0 = sharp bow apex -> 1 = trailing skirt
+        float fres = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 1.9);
+        // Animated hexagonal energy lattice flowing aft
+        vec2 hUv = vec2(vUv.x * uHex * 2.0, v * uHex - uTime * 1.15 * uSpeed);
+        float hex = hexGrid(hUv);
+        // High-speed aerodynamic Mach shock-waves rushing backward from the nose tip
+        float shockWave = pow(0.5 + 0.5 * sin(v * 28.0 - uTime * 9.5 * uSpeed), 4.0);
+        float apexHot = exp(-v * 7.5);
+        float tailFade = smoothstep(1.0, 0.58, v) * smoothstep(0.0, 0.04, v);
+        vec3 col = mix(uA, uB, clamp(v * 1.15, 0.0, 1.0));
+        col = mix(col, vec3(1.0), (apexHot * 0.55 + shockWave * 0.35) * mix(0.65, 0.35, uLightBg));
+        float alpha = (fres * 0.65 + hex * (0.28 + 0.32 * shockWave) + apexHot * 0.42 + shockWave * 0.22) * tailFade * mix(0.76, 0.84, uLightBg);
+        gl_FragColor = vec4(col * mix(0.98, 1.02, uLightBg), clamp(alpha, 0.0, 0.86));
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: isLight ? NormalBlending : AdditiveBlending,
+    side: DoubleSide,
+    toneMapped: false,
+  });
+}
+
+/** Flowing wind-deflector slipstream streak shader for aerodynamic nose airflow ribbons. */
+function createSlipstreamMat(colorA: string, colorB: string, theme: ThemeId, opacityScale = 1): ShaderMaterial {
+  const isLight = theme === 'monument';
+  return new ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSpeed: { value: 1 },
+      uA: { value: new Color(colorA) },
+      uB: { value: new Color(colorB) },
+      uOp: { value: opacityScale },
+      uLightBg: { value: isLight ? 1 : 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uSpeed;
+      uniform vec3 uA;
+      uniform vec3 uB;
+      uniform float uOp;
+      uniform float uLightBg;
+      varying vec2 vUv;
+      void main() {
+        float u = vUv.x;
+        float across = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.65, vUv.y);
+        float along = smoothstep(0.0, 0.08, u) * pow(max(0.0, 1.0 - u), 1.35);
+        float pulse = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(u * 18.0 - uTime * 11.0 * uSpeed), 2.5);
+        vec3 col = mix(uA, uB, u);
+        float alpha = across * along * pulse * uOp * mix(0.68, 0.78, uLightBg);
+        gl_FragColor = vec4(col * mix(0.98, 1.0, uLightBg), clamp(alpha, 0.0, 0.84));
       }`,
     transparent: true,
     depthWrite: false,
@@ -351,7 +495,7 @@ export class SkinKit {
   private anchorKey = '';
   private disposables: { dispose(): void }[] = [];
   private plumes: PlumeHandle[] = [];
-  private timeUniforms: { uTime: { value: number } }[] = [];
+  private timeUniforms: { uTime: { value: number }; uSpeed?: { value: number } }[] = [];
   private spinners: { obj: Object3D; axis: 'x' | 'y' | 'z'; speed: number }[] = [];
   private bitWings: BitWingEntry[] = [];
   private warpRings: { mesh: Mesh; phase: number; baseZ: number }[] = [];
@@ -384,9 +528,12 @@ export class SkinKit {
     this.isWreck = isWreck;
     this.anchorKey = aKey;
 
-    if (!skinMode || skinMode === 'white_model' || isWreck) return;
+    if (!skinMode || isWreck) return;
 
     switch (skinMode) {
+      case 'white_model':
+        this.buildWhiteWindLines(anchors, theme);
+        break;
       case 'cyber_vanguard':
         this.buildCyberVanguard(anchors, theme);
         break;
@@ -397,6 +544,109 @@ export class SkinKit {
         this.buildCelestialOverdrive(anchors, theme);
         break;
     }
+  }
+
+  // ------------------------------------------------------------------ Tier 1: Subtle Laminar Wind-Cut Slipstream
+
+  private buildWhiteWindLines(anchors: FxAnchors, theme: ThemeId): void {
+    // Minimalist hand-folded white paper glider: ZERO glowing energy forcefield, ONLY 4 crisp translucent laminar wind-cut lines
+    const mat = this.trackMat(
+      createSlipstreamMat(theme === 'monument' ? '#64748b' : '#cbd5e1', theme === 'monument' ? '#94a3b8' : '#e2e8f0', theme, 0.36),
+    );
+    this.timeUniforms.push(mat.uniforms as { uTime: { value: number }; uSpeed?: { value: number } });
+    const g = new Group();
+    g.position.set(0, anchors.nose.y, anchors.nose.z - 0.01);
+    for (const ang of [0.22, Math.PI - 0.22, -0.35, Math.PI + 0.35]) {
+      const arc = new Mesh(this.trackGeo(createSlipstreamArcGeometry(ang, 0.075, 0.3, 0.0042, 0)), mat);
+      arc.renderOrder = 4;
+      g.add(arc);
+    }
+    this.group.add(g);
+  }
+
+  /** Helper: mounts a curved multi-layer aerodynamic wind-deflector energy barrier at the aircraft nose. */
+  private addNoseEnergyBarrier(opts: {
+    anchors: FxAnchors;
+    theme: ThemeId;
+    radius: number;
+    length: number;
+    colorA: string;
+    colorB: string;
+    hexDensity: number;
+    streamCount: number;
+    streamSpread: number;
+    streamLength: number;
+    streamTwist: number;
+    doubleShell?: boolean;
+    collarMat: Material;
+    accentMat: Material;
+    crystals?: boolean;
+  }): void {
+    const root = new Group();
+    root.position.set(0, opts.anchors.nose.y, opts.anchors.nose.z - 0.055);
+
+    // 1. Curved parabolic hex-lattice aerodynamic energy dome
+    const domeMat = this.trackMat(createAeroShieldShader(opts.colorA, opts.colorB, opts.theme, opts.hexDensity));
+    this.timeUniforms.push(domeMat.uniforms as { uTime: { value: number }; uSpeed?: { value: number } });
+    const domeGeo = this.trackGeo(createBowDomeGeometry(opts.radius, opts.length, 28, 14));
+    const dome = new Mesh(domeGeo, domeMat);
+    dome.renderOrder = 6;
+    root.add(dome);
+
+    // Optional outer refracting corona bow-shock shell (Tier 4)
+    if (opts.doubleShell) {
+      const outerMat = this.trackMat(createAeroShieldShader(opts.colorB, '#ffd86b', opts.theme, opts.hexDensity * 0.7));
+      this.timeUniforms.push(outerMat.uniforms as { uTime: { value: number }; uSpeed?: { value: number } });
+      const outerDome = new Mesh(this.trackGeo(createBowDomeGeometry(opts.radius * 1.24, opts.length * 1.14, 24, 12)), outerMat);
+      outerDome.position.z = 0.018;
+      outerDome.renderOrder = 7;
+      root.add(outerDome);
+    }
+
+    // 2. Swept high-speed wind-deflector slipstream ribbons peeling off the bow wave
+    const streamMat = this.trackMat(createSlipstreamMat(opts.colorA, opts.colorB, opts.theme, 0.92));
+    this.timeUniforms.push(streamMat.uniforms as { uTime: { value: number }; uSpeed?: { value: number } });
+    for (let i = 0; i < opts.streamCount; i++) {
+      const ang = (i / opts.streamCount) * Math.PI * 2 + 0.28;
+      const twist = (i % 2 === 0 ? 1 : -1) * opts.streamTwist;
+      const ribbon = new Mesh(
+        this.trackGeo(createSlipstreamArcGeometry(ang, opts.streamSpread, opts.streamLength, 0.0085, twist)),
+        streamMat,
+      );
+      ribbon.position.z = opts.length * 0.42;
+      ribbon.renderOrder = 6;
+      root.add(ribbon);
+    }
+
+    // 3. Sculpted holographic projector collar ring(s) around the nose cone base
+    const collar = new Mesh(this.trackGeo(new TorusGeometry(opts.radius * 0.72, 0.0032, 8, opts.crystals ? 40 : 6)), opts.collarMat);
+    collar.position.z = -opts.length * 0.22;
+    root.add(collar);
+    this.spinners.push({ obj: collar, axis: 'z', speed: 0.95 });
+
+    const ring2 = new Mesh(this.trackGeo(new TorusGeometry(opts.radius * 0.94, 0.0024, 8, 40)), opts.accentMat);
+    ring2.position.z = -opts.length * 0.06;
+    ring2.rotation.set(0.28, 0.18, 0);
+    enableBloom(ring2);
+    root.add(ring2);
+    this.spinners.push({ obj: ring2, axis: 'z', speed: -1.15 });
+
+    if (opts.crystals) {
+      const orbiter = new Group();
+      orbiter.position.z = -opts.length * 0.08;
+      const crystalGeo = this.trackGeo(new OctahedronGeometry(0.011, 0));
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const c = new Mesh(crystalGeo, opts.accentMat);
+        c.position.set(Math.cos(a) * opts.radius * 1.16, Math.sin(a) * opts.radius * 1.16, 0);
+        enableBloom(c);
+        orbiter.add(c);
+      }
+      root.add(orbiter);
+      this.spinners.push({ obj: orbiter, axis: 'z', speed: 1.4 });
+    }
+
+    this.group.add(root);
   }
 
   // ------------------------------------------------------------------ Tier 2: Cyber Vanguard (前掠鸭翼·双发离子战机)
@@ -571,15 +821,22 @@ export class SkinKit {
       this.plumes.push(plume);
     }
 
-    // 5. Sleek Aerodynamic Cyan Shock-Cone Nose Shield (replaces shared round nose ball)
-    const shieldMat = this.trackMat(createAeroShieldShader('#00d4ff', '#6366f1', theme));
-    this.timeUniforms.push(shieldMat.uniforms as { uTime: { value: number } });
-    const coneGeo = this.trackGeo(new ConeGeometry(0.064, 0.21, 6, 12, true));
-    coneGeo.rotateX(Math.PI / 2); // point apex forward (+Z)
-    const shield = new Mesh(coneGeo, shieldMat);
-    shield.position.set(0, anchors.nose.y, anchors.nose.z - 0.045);
-    shield.renderOrder = 5;
-    this.group.add(shield);
+    // 5. Next-Gen Curved Plasma Hex-Barrier + 6 Wind-Deflector Slipstreams
+    this.addNoseEnergyBarrier({
+      anchors,
+      theme,
+      radius: 0.086,
+      length: 0.25,
+      colorA: theme === 'monument' ? '#0284c7' : '#22d3ee',
+      colorB: theme === 'monument' ? '#6d28d9' : '#818cf8',
+      hexDensity: 12,
+      streamCount: 6,
+      streamSpread: 0.145,
+      streamLength: 0.42,
+      streamTwist: 0.25,
+      collarMat: titanium,
+      accentMat: neonCyan,
+    });
   }
 
   // ------------------------------------------------------------------ Tier 3: Royal Zenith (皇家鎏金 · 双层金翼礼装旗舰)
@@ -801,22 +1058,22 @@ export class SkinKit {
     this.group.add(mainPlume.group);
     this.plumes.push(mainPlume);
 
-    // 4. Imperial Gilded Aegis Prow Shield + Delicate Golden Astrolabe Ring at Nose
-    const shieldMat = this.trackMat(createAeroShieldShader('#fbbf24', '#ea580c', theme));
-    this.timeUniforms.push(shieldMat.uniforms as { uTime: { value: number } });
-    const aegisGeo = this.trackGeo(new ConeGeometry(0.072, 0.22, 8, 12, true));
-    aegisGeo.rotateX(Math.PI / 2);
-    const aegis = new Mesh(aegisGeo, shieldMat);
-    aegis.position.set(0, anchors.nose.y, anchors.nose.z - 0.05);
-    aegis.renderOrder = 5;
-    this.group.add(aegis);
-
-    const noseRingGeo = this.trackGeo(new TorusGeometry(0.056, 0.0028, 8, 40));
-    const nr1 = new Mesh(noseRingGeo, gold24k);
-    nr1.position.set(0, anchors.nose.y, anchors.nose.z - 0.075);
-    nr1.rotation.set(0.35, 0.25, 0);
-    this.group.add(nr1);
-    this.spinners.push({ obj: nr1, axis: 'z', speed: 0.8 });
+    // 4. Imperial Solar-Gold Curved Aegis Barrier + 8 Golden Slipstream Ribbons + Dual Gold Emitter Halos
+    this.addNoseEnergyBarrier({
+      anchors,
+      theme,
+      radius: 0.096,
+      length: 0.27,
+      colorA: theme === 'monument' ? '#d97706' : '#fde047',
+      colorB: theme === 'monument' ? '#ea580c' : '#f97316',
+      hexDensity: 10,
+      streamCount: 8,
+      streamSpread: 0.175,
+      streamLength: 0.5,
+      streamTwist: 0.35,
+      collarMat: gold24k,
+      accentMat: solarGlow,
+    });
   }
 
   // ------------------------------------------------------------------ Tier 4: Celestial Overdrive (太虚星穹 · 浮游光翼星核神机 ∞)
@@ -1094,24 +1351,24 @@ export class SkinKit {
       this.warpRings.push({ mesh: wMesh, phase: i / 3, baseZ: -0.58 });
     }
 
-    // 6. Twin-Arc Prismatic Starlight Lance Nose Shield
-    const lanceMat = this.trackMat(createAeroShieldShader('#38e8ff', '#d946ef', theme));
-    this.timeUniforms.push(lanceMat.uniforms as { uTime: { value: number } });
-    const lanceGeo = this.trackGeo(new ConeGeometry(0.072, 0.23, 4, 12, true));
-    lanceGeo.rotateX(Math.PI / 2);
-    lanceGeo.rotateZ(Math.PI / 4);
-    const lance = new Mesh(lanceGeo, lanceMat);
-    lance.position.set(0, anchors.nose.y, anchors.nose.z - 0.045);
-    lance.renderOrder = 5;
-    this.group.add(lance);
-
-    const crescentGeo = this.trackGeo(new TorusGeometry(0.062, 0.0028, 8, 36, Math.PI * 1.35));
-    const c1 = new Mesh(crescentGeo, starGoldGlow);
-    c1.position.set(0, anchors.nose.y, anchors.nose.z - 0.075);
-    c1.rotation.set(0.3, 0, 0.4);
-    enableBloom(c1);
-    this.group.add(c1);
-    this.spinners.push({ obj: c1, axis: 'z', speed: 1.15 });
+    // 6. Double-Shell Prismatic Singularity Warp-Barrier + 10 Spiraling Wind-Vortex Arcs + Orbiting Prism Crystals
+    this.addNoseEnergyBarrier({
+      anchors,
+      theme,
+      radius: 0.102,
+      length: 0.29,
+      colorA: theme === 'monument' ? '#0891b2' : '#5ff5ff',
+      colorB: theme === 'monument' ? '#9333ea' : '#e879f9',
+      hexDensity: 14,
+      streamCount: 10,
+      streamSpread: 0.21,
+      streamLength: 0.58,
+      streamTwist: 0.55,
+      doubleShell: true,
+      collarMat: celestialGold,
+      accentMat: starCyan,
+      crystals: true,
+    });
   }
 
   // ------------------------------------------------------------------ per-frame animation
@@ -1119,6 +1376,7 @@ export class SkinKit {
   tick(t: number, flying: boolean, widgetMode: boolean): void {
     const power = flying ? 1.32 : widgetMode ? 0.78 : 1.0;
     const zScale = widgetMode ? 0.56 : flying ? 1.24 : 1.0;
+    const shieldSpeed = flying ? 1.85 : widgetMode ? 0.85 : 1.0;
 
     for (const p of this.plumes) {
       p.group.scale.set(1, 1, zScale);
@@ -1127,7 +1385,10 @@ export class SkinKit {
         u.uPower.value = power;
       }
     }
-    for (const u of this.timeUniforms) u.uTime.value = t;
+    for (const u of this.timeUniforms) {
+      u.uTime.value = t;
+      if (u.uSpeed) u.uSpeed.value = shieldSpeed;
+    }
     for (const s of this.spinners) s.obj.rotation[s.axis] = t * s.speed;
 
     if (this.crownObj) {

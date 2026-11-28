@@ -14,6 +14,7 @@ import {
   type ProgressState,
 } from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
+import { STAGE_REALMS } from '../scene/stageRealms';
 import { highlight } from '../scene/materials/syntax';
 import { explainModule, type DimensionId, type Finding, type Language, type OrigamiChimeraSpec } from '../spec/index';
 
@@ -592,7 +593,8 @@ export class Inspector {
       const unlocked = st.step === 1 || prog.teacherUnlockAll || (prog.missionStars[MISSIONS[st.step - 2]!.id] ?? 0) >= 1;
       const isCur = st.id === m.id;
       const mark = !unlocked ? '🔒' : stars > 0 ? '★'.repeat(stars) : '';
-      return `<button type="button" class="ac-step${isCur ? ' active' : ''}${stars > 0 ? ' cleared' : ''}" data-mstep="${st.step}"${unlocked ? '' : ' disabled'} title="${esc(t(st.titleKey))}">
+      const r = STAGE_REALMS[st.step];
+      return `<button type="button" class="ac-step${isCur ? ' active' : ''}${stars > 0 ? ' cleared' : ''}" data-mstep="${st.step}" data-realm="${st.step}" style="--realm-a:${r.uiAccent};--realm-b:${r.uiAccent2}"${unlocked ? '' : ' disabled'} title="${esc(t(r.nameKey))} · ${esc(t(st.titleKey))}">
         <b>${st.step}</b>${mark ? `<small>${mark}</small>` : ''}
       </button>`;
     }).join('');
@@ -608,13 +610,18 @@ export class Inspector {
     const left = Math.max(0, MAX_MISSION_ASSISTS - used);
     const alreadySolved = this.canonicalCode === m.solutionCode;
     const assistDisabled = left <= 0 || alreadySolved;
+    const realm = STAGE_REALMS[m.step];
 
     this.academyBar.innerHTML = `
       <div class="ac-top">
         <div class="ac-steps">${stepsHtml}</div>
         <button type="button" class="ac-tool${prog.teacherUnlockAll ? ' on' : ''}" data-act="m-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">${unlockLabel}</button>
       </div>
-      <div class="ac-brief">
+      <div class="ac-brief" data-realm="${m.step}" style="--realm-a:${realm.uiAccent};--realm-b:${realm.uiAccent2}">
+        <div class="ac-realm-pill">
+          <span>${realm.icon} ${esc(t(realm.nameKey))}</span>
+          <small>${esc(t(realm.envTagKey))}</small>
+        </div>
         <div class="ac-brief-head">
           <b>${esc(t('mission.ui.stageTag', { n: m.step }))} · ${esc(t(m.titleKey))}</b>
           <span class="ac-actions">

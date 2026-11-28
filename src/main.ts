@@ -34,6 +34,7 @@ import { FlightCourse, poseObject, type GhostInfo } from './scene/flightCourse';
 import { buildGlider, validateGeometry } from './scene/geometry/index';
 import { setRuleNotes } from './scene/materials/redPen';
 import { Stage, type Quality } from './scene/stage';
+import type { StageRealmId } from './scene/stageRealms';
 import type { ThemeId } from './scene/themes';
 import { COURSE_FLOOR_Y, METERS_PER_L, RAIL_END_Z, sampleAt, simulateFlight, type FlightTrack } from './sim/index';
 import type { CodexExample } from './spec/codex';
@@ -582,8 +583,23 @@ function syncScreenDom(): void {
   $('showroom-screen').hidden = state.screen !== 'showroom';
 }
 
+function syncStageRealm(): void {
+  const inAcademyStage =
+    state.route === 'academy' &&
+    activeMission !== null &&
+    state.screen !== 'showroom' &&
+    !(state.screen === 'lobby' && isPrologueActive()) &&
+    !cutscene.isOpen &&
+    !flight.trialSkin;
+  const realm: StageRealmId | null = inAcademyStage ? activeMission!.step : null;
+  document.body.dataset.realm = realm ? String(realm) : '';
+  stage?.setRealm(realm);
+  course?.setRealm(realm);
+}
+
 function syncStageViewport(): void {
   if (!stage) return;
+  syncStageRealm();
   if (cutscene.isOpen) {
     if (course) course.group.visible = false;
     stage.setWidgetMode(false);
@@ -770,6 +786,7 @@ function loadPreset(id: string): void {
   inspector.setCode(p.code, p.language);
   rebuild(p.code, false);
   state.code = inspector.code;
+  syncStageRealm();
 }
 
 function loadMission(step: number, resetToStarter = false): void {
@@ -796,6 +813,7 @@ function loadMission(step: number, resetToStarter = false): void {
   const starterSpec = buildSpec(m.starterCode, { language: m.language });
   setGhost({ track: simulateFlight(starterSpec), appearance: starterSpec.base, grade: starterSpec.grade });
   flight.autoGhost = true;
+  syncStageRealm();
 }
 
 function setRoute(route: AppRoute): void {
@@ -1509,6 +1527,11 @@ if (autoLaunch) launch();
   setPilotName: (n: string) => setPilotName(n, false),
   activeSkin: () => activeSkinOf(progress),
   equipSkin: (id: ArtifactSkinId) => selectArtifactSkin(id),
+  setRealm: (step: StageRealmId | null) => {
+    document.body.dataset.realm = step ? String(step) : '';
+    stage?.setRealm(step);
+    course?.setRealm(step);
+  },
   toggleTeacherUnlock,
   recoveryPct: () => artifactRecoveryPct(progress),
   completePrologue: () => completePrologueAndStartGrowth(true),

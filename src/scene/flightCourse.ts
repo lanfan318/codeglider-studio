@@ -8,22 +8,27 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
+  ConeGeometry,
   CylinderGeometry,
   BoxGeometry,
   DoubleSide,
   DynamicDrawUsage,
   Euler,
   Group,
+  IcosahedronGeometry,
   Line,
   LineDashedMaterial,
   Mesh,
   MeshBasicMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   NormalBlending,
+  OctahedronGeometry,
   PlaneGeometry,
   Points,
   PointsMaterial,
   ShaderMaterial,
+  SphereGeometry,
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
@@ -34,6 +39,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildGlider } from './geometry/index';
 import { brassMaterial } from './materials/paperMaterial';
+import { getStageRealm, type StageRealmId } from './stageRealms';
 import { COURSE_FLOOR_Y, GATE_RADIUS, METERS_PER_L, RAIL_END_Z, sampleAt, type FlightGate, type FlightSample, type FlightTrack } from '../sim/index';
 import type { ModuleSet } from '../spec/types';
 import type { ThemeId } from './themes';
@@ -266,6 +272,11 @@ export class FlightCourse {
   private readonly markers = new Group();
   private readonly atelierSide = new Group();
   private readonly monumentSide = new Group();
+  private readonly realmRoot = new Group();
+  private readonly realmGroups = new Map<StageRealmId, Group>();
+  private readonly realmAnimators: { realm: StageRealmId; fn: (t: number) => void }[] = [];
+  private realm: StageRealmId | null = null;
+  private lastStormArc = -1;
   private readonly trail: Mesh;
   private readonly trailPos: Float32Array;
   private readonly trailMat: ShaderMaterial;
@@ -383,7 +394,8 @@ export class FlightCourse {
     this.group.add(this.notes);
 
     this.buildSideProps();
-    this.group.add(this.atelierSide, this.monumentSide);
+    this.buildRealmWorlds();
+    this.group.add(this.atelierSide, this.monumentSide, this.realmRoot);
 
     // Ribbon trail (camera-facing, tapering, rebuilt each frame from the track).
     this.trailPos = new Float32Array(TRAIL_N * 2 * 3);
@@ -460,6 +472,348 @@ export class FlightCourse {
     }
   }
 
+  /** Builds 6 unmistakably distinct 3D landmark architectures — one per Academy Stage Realm (Steps 1..6). */
+  private buildRealmWorlds(): void {
+    const zStops = [-4.2, -1.2, 2.0, 5.2, 8.6, 12.2, 15.8, 19.6];
+
+    // ---- Stage 1: Rust-Forge Foundry (Industrial gantry towers, cantilevered crane booms, glowing molten forge rings)
+    {
+      const g = new Group();
+      const iron = new MeshStandardMaterial({ color: '#4d3028', roughness: 0.72, metalness: 0.65, flatShading: true });
+      const rust = new MeshStandardMaterial({ color: '#8f4428', roughness: 0.82, metalness: 0.4, flatShading: true });
+      const magma = new MeshBasicMaterial({ color: new Color('#ff6a2b').multiplyScalar(1.35), toneMapped: false });
+      const swinging: { obj: Group; ph: number }[] = [];
+      zStops.forEach((z, i) => {
+        for (const side of [-1, 1] as const) {
+          const x = side * (3.15 + ((i + (side > 0 ? 1 : 0)) % 2) * 0.55);
+          const h = 2.0 + (i % 3) * 0.45;
+          const tower = new Group();
+          tower.position.set(x, COURSE_FLOOR_Y, z);
+          const mast = new Mesh(new BoxGeometry(0.24, h, 0.24), iron);
+          mast.position.y = h * 0.5;
+          tower.add(mast);
+          const collar = new Mesh(new BoxGeometry(0.36, 0.14, 0.36), rust);
+          collar.position.y = h * 0.75;
+          tower.add(collar);
+          // Cantilevered industrial crane boom reaching inward toward the runway
+          const boom = new Mesh(new BoxGeometry(1.15, 0.11, 0.11), rust);
+          boom.position.set(-side * 0.52, h - 0.12, 0);
+          tower.add(boom);
+          // Hanging forge chain & glowing molten crucible ring
+          const rig = new Group();
+          rig.position.set(-side * 0.98, h - 0.18, 0);
+          const chain = new Mesh(new CylinderGeometry(0.018, 0.018, 0.46, 6), iron);
+          chain.position.y = -0.23;
+          rig.add(chain);
+          const ring = glow(new Mesh(new TorusGeometry(0.22, 0.028, 8, 24), magma));
+          ring.position.y = -0.56;
+          rig.add(ring);
+          tower.add(rig);
+          swinging.push({ obj: rig, ph: i * 1.1 + side });
+          // Floor molten forge vent beacon
+          const vent = glow(new Mesh(new CylinderGeometry(0.28, 0.34, 0.05, 8), magma));
+          vent.position.set(-side * 0.65, 0.025, 0);
+          tower.add(vent);
+          g.add(tower);
+        }
+      });
+      this.realmAnimators.push({
+        realm: 1,
+        fn: (t) => {
+          for (const s of swinging) s.obj.rotation.z = Math.sin(t * 1.6 + s.ph) * 0.14;
+        },
+      });
+      g.visible = false;
+      this.realmGroups.set(1, g);
+      this.realmRoot.add(g);
+    }
+
+    // ---- Stage 2: Emerald Tempest Canyon (Tiered jade cliffs + spinning 3-blade wind-turbine anemometers)
+    {
+      const g = new Group();
+      const cliff = new MeshStandardMaterial({ color: '#2b6e6a', roughness: 0.88, metalness: 0.08, flatShading: true });
+      const cliffTop = new MeshStandardMaterial({ color: '#4ea89e', roughness: 0.8, metalness: 0.1, flatShading: true });
+      const steel = new MeshStandardMaterial({ color: '#d8f3ee', roughness: 0.35, metalness: 0.7 });
+      const cyanGlow = new MeshBasicMaterial({ color: new Color('#34f5d6').multiplyScalar(1.25), toneMapped: false });
+      const rotors: { obj: Group; speed: number }[] = [];
+      zStops.forEach((z, i) => {
+        for (const side of [-1, 1] as const) {
+          const x = side * (3.25 + (i % 3) * 0.48);
+          const h = 1.6 + ((i * 3 + (side > 0 ? 1 : 0)) % 4) * 0.45;
+          const unit = new Group();
+          unit.position.set(x, COURSE_FLOOR_Y, z);
+          // Stepped jade canyon monolith
+          const base = new Mesh(new CylinderGeometry(0.45, 0.68, h * 0.6, 6), cliff);
+          base.position.y = h * 0.3;
+          unit.add(base);
+          const upper = new Mesh(new CylinderGeometry(0.28, 0.46, h * 0.45, 6), cliffTop);
+          upper.position.y = h * 0.78;
+          unit.add(upper);
+          // Sleek wind-turbine mast + spinning 3-blade rotor facing the wind tunnel!
+          const mast = new Mesh(new CylinderGeometry(0.032, 0.055, 1.05, 8), steel);
+          mast.position.y = h + 0.48;
+          unit.add(mast);
+          const hub = new Group();
+          hub.position.set(0, h + 0.96, 0);
+          hub.rotation.y = side * -0.32;
+          const nacelle = glow(new Mesh(new SphereGeometry(0.07, 10, 8), cyanGlow));
+          hub.add(nacelle);
+          const bladeGeo = new BoxGeometry(0.065, 0.56, 0.016);
+          for (let b = 0; b < 3; b++) {
+            const holder = new Group();
+            holder.rotation.z = (b / 3) * Math.PI * 2;
+            const blade = new Mesh(bladeGeo, steel);
+            blade.position.y = 0.28;
+            holder.add(blade);
+            hub.add(holder);
+          }
+          unit.add(hub);
+          rotors.push({ obj: hub, speed: (3.2 + (i % 3) * 0.85) * side });
+          g.add(unit);
+        }
+      });
+      this.realmAnimators.push({
+        realm: 2,
+        fn: (t) => {
+          for (const r of rotors) r.obj.rotation.z = t * r.speed;
+        },
+      });
+      g.visible = false;
+      this.realmGroups.set(2, g);
+      this.realmRoot.add(g);
+    }
+
+    // ---- Stage 3: Glacial Mach Tunnel (Clustered hexagonal ice crystal obelisks + overhead frost Mach rings)
+    {
+      const g = new Group();
+      const iceMain = new MeshPhysicalMaterial({
+        color: '#6ec4f7',
+        roughness: 0.16,
+        metalness: 0.15,
+        clearcoat: 0.9,
+        transparent: true,
+        opacity: 0.88,
+        flatShading: true,
+      });
+      const iceCore = new MeshBasicMaterial({ color: new Color('#7fe3ff').multiplyScalar(1.25), toneMapped: false });
+      const frostRings: { obj: Mesh; ph: number }[] = [];
+      zStops.forEach((z, i) => {
+        for (const side of [-1, 1] as const) {
+          const x = side * (3.1 + (i % 2) * 0.55);
+          const cluster = new Group();
+          cluster.position.set(x, COURSE_FLOOR_Y, z);
+          const h1 = 2.1 + (i % 3) * 0.55;
+          const spire1 = new Mesh(new ConeGeometry(0.32, h1, 6), iceMain);
+          spire1.position.y = h1 * 0.5;
+          spire1.rotation.z = -side * 0.12;
+          cluster.add(spire1);
+          const spire2 = new Mesh(new ConeGeometry(0.22, h1 * 0.68, 6), iceMain);
+          spire2.position.set(-side * 0.34, h1 * 0.32, 0.22);
+          spire2.rotation.z = side * 0.22;
+          cluster.add(spire2);
+          const spire3 = new Mesh(new ConeGeometry(0.18, h1 * 0.5, 6), iceMain);
+          spire3.position.set(side * 0.28, h1 * 0.24, -0.25);
+          spire3.rotation.x = 0.2;
+          cluster.add(spire3);
+          // Hovering glacial crystal shard above cluster
+          const shard = glow(new Mesh(new OctahedronGeometry(0.14, 0), iceCore));
+          shard.position.set(-side * 0.15, h1 + 0.32, 0);
+          cluster.add(shard);
+          g.add(cluster);
+        }
+        // Overhead diamond Mach-test ice frame every other stop
+        if (i % 2 === 1 && z > 0) {
+          const arch = glow(new Mesh(new TorusGeometry(2.65, 0.028, 4, 6, Math.PI), iceCore));
+          arch.position.set(0, COURSE_FLOOR_Y + 0.15, z);
+          g.add(arch);
+          frostRings.push({ obj: arch, ph: i });
+        }
+      });
+      this.realmAnimators.push({
+        realm: 3,
+        fn: (t) => {
+          for (const f of frostRings) {
+            const s = 1 + 0.025 * Math.sin(t * 2.4 + f.ph);
+            f.obj.scale.set(s, s, 1);
+          }
+        },
+      });
+      g.visible = false;
+      this.realmGroups.set(3, g);
+      this.realmRoot.add(g);
+    }
+
+    // ---- Stage 4: Sunlit Cloud Archipelago (Floating sculpted cloud islands + golden sundial shrines)
+    {
+      const g = new Group();
+      const cloudMat = new MeshStandardMaterial({ color: '#fff4e0', roughness: 0.92, metalness: 0.0, flatShading: true });
+      const goldMat = new MeshPhysicalMaterial({ color: '#eab308', metalness: 0.92, roughness: 0.22, clearcoat: 0.5 });
+      const sunGlow = new MeshBasicMaterial({ color: new Color('#ffd666').multiplyScalar(1.28), toneMapped: false });
+      const islands: { obj: Group; baseY: number; ph: number; dial: Mesh }[] = [];
+      zStops.forEach((z, i) => {
+        for (const side of [-1, 1] as const) {
+          const x = side * (3.1 + (i % 3) * 0.55);
+          const baseY = COURSE_FLOOR_Y + 0.85 + ((i + (side > 0 ? 1 : 0)) % 3) * 0.55;
+          const isl = new Group();
+          isl.position.set(x, baseY, z);
+          // Puffy sculpted low-poly cloud cluster underside
+          const puffs: [number, number, number, number][] = [
+            [0, -0.08, 0, 0.52],
+            [0.42, -0.14, 0.16, 0.36],
+            [-0.4, -0.14, -0.12, 0.38],
+            [0.12, -0.18, -0.34, 0.32],
+          ];
+          for (const [px, py, pz, r] of puffs) {
+            const puff = new Mesh(new IcosahedronGeometry(r, 1), cloudMat);
+            puff.scale.set(1.25, 0.65, 1.15);
+            puff.position.set(px, py, pz);
+            isl.add(puff);
+          }
+          // Stepped sunlit sanctuary disc + rotating golden sundial ring on top
+          const deck = new Mesh(new CylinderGeometry(0.42, 0.52, 0.14, 8), goldMat);
+          deck.position.y = 0.2;
+          isl.add(deck);
+          const dial = glow(new Mesh(new TorusGeometry(0.32, 0.02, 8, 32), sunGlow));
+          dial.position.y = 0.64;
+          isl.add(dial);
+          const spire = new Mesh(new ConeGeometry(0.06, 0.58, 4), goldMat);
+          spire.position.y = 0.58;
+          isl.add(spire);
+          g.add(isl);
+          islands.push({ obj: isl, baseY, ph: i * 1.3 + side, dial });
+        }
+      });
+      this.realmAnimators.push({
+        realm: 4,
+        fn: (t) => {
+          for (const isl of islands) {
+            isl.obj.position.y = isl.baseY + Math.sin(t * 1.1 + isl.ph) * 0.12;
+            isl.dial.rotation.y = t * 0.55 + isl.ph;
+          }
+        },
+      });
+      g.visible = false;
+      this.realmGroups.set(4, g);
+      this.realmRoot.add(g);
+    }
+
+    // ---- Stage 5: Cyber Storm Matrix (High-voltage neon pylons + rotating holographic hex-shield monoliths)
+    {
+      const g = new Group();
+      const darkObs = new MeshStandardMaterial({ color: '#1b1138', roughness: 0.38, metalness: 0.85 });
+      const neonCyan = new MeshBasicMaterial({ color: new Color('#22d3ee').multiplyScalar(1.35), toneMapped: false });
+      const neonViolet = new MeshBasicMaterial({ color: new Color('#c084fc').multiplyScalar(1.32), toneMapped: false });
+      const hexes: { obj: Group; ph: number; side: number }[] = [];
+      zStops.forEach((z, i) => {
+        for (const side of [-1, 1] as const) {
+          const x = side * (3.1 + (i % 2) * 0.48);
+          const h = 2.0 + (i % 3) * 0.45;
+          const pylon = new Group();
+          pylon.position.set(x, COURSE_FLOOR_Y, z);
+          const body = new Mesh(new CylinderGeometry(0.14, 0.22, h, 6), darkObs);
+          body.position.y = h * 0.5;
+          pylon.add(body);
+          // Glowing vertical neon busbar facing runway
+          const rail = glow(new Mesh(new BoxGeometry(0.035, h * 0.88, 0.035), i % 2 === 0 ? neonCyan : neonViolet));
+          rail.position.set(-side * 0.19, h * 0.5, 0);
+          pylon.add(rail);
+          // Floating rotating neon hex-shield ring above each pylon
+          const hexGrp = new Group();
+          hexGrp.position.set(0, h + 0.44, 0);
+          const outer = glow(new Mesh(new TorusGeometry(0.32, 0.02, 6, 6), neonCyan));
+          const inner = glow(new Mesh(new TorusGeometry(0.2, 0.015, 6, 6), neonViolet));
+          inner.rotation.z = Math.PI / 6;
+          hexGrp.add(outer, inner);
+          pylon.add(hexGrp);
+          hexes.push({ obj: hexGrp, ph: i * 0.9, side });
+          g.add(pylon);
+        }
+      });
+      this.realmAnimators.push({
+        realm: 5,
+        fn: (t) => {
+          for (const hx of hexes) {
+            hx.obj.rotation.y = t * 0.85 * hx.side + hx.ph;
+            hx.obj.rotation.z = Math.sin(t * 1.4 + hx.ph) * 0.25;
+          }
+          // Periodic distant high-voltage storm lightning arcs leaping across the Matrix canyon
+          const slot = Math.floor(t * 3.5);
+          if (slot !== this.lastStormArc) {
+            this.lastStormArc = slot;
+            const zPick = zStops[slot % zStops.length]!;
+            const from = new Vector3(-3.1, COURSE_FLOOR_Y + 2.5, zPick);
+            const to = new Vector3(3.1, COURSE_FLOOR_Y + 2.5, zPick);
+            this.arcs.spawn(from, to, slot % 2 === 0 ? '#22d3ee' : '#c084fc', t, 7000 + slot, 0.008);
+          }
+        },
+      });
+      g.visible = false;
+      this.realmGroups.set(5, g);
+      this.realmRoot.add(g);
+    }
+
+    // ---- Stage 6: Celestial Zenith Sanctum (Grand colonnade pillars + giant spinning 24K gold celestial astrolabe spheres)
+    {
+      const g = new Group();
+      const marble = new MeshPhysicalMaterial({ color: '#f3e8d2', roughness: 0.42, metalness: 0.14, clearcoat: 0.45 });
+      const gold24 = new MeshPhysicalMaterial({ color: '#f5c249', metalness: 0.96, roughness: 0.18, clearcoat: 0.7 });
+      const starGold = new MeshBasicMaterial({ color: new Color('#ffd86b').multiplyScalar(1.3), toneMapped: false });
+      const starCyan = new MeshBasicMaterial({ color: new Color('#5ff5ff').multiplyScalar(1.28), toneMapped: false });
+      const starViolet = new MeshBasicMaterial({ color: new Color('#e879f9').multiplyScalar(1.25), toneMapped: false });
+      const spheres: { a: Mesh; b: Mesh; core: Mesh; ph: number }[] = [];
+      zStops.forEach((z, i) => {
+        for (const side of [-1, 1] as const) {
+          const x = side * (3.3 + (i % 2) * 0.45);
+          const h = 2.3 + (i % 3) * 0.4;
+          const col = new Group();
+          col.position.set(x, COURSE_FLOOR_Y, z);
+          const plinth = new Mesh(new BoxGeometry(0.56, 0.24, 0.56), gold24);
+          plinth.position.y = 0.12;
+          col.add(plinth);
+          const shaft = new Mesh(new CylinderGeometry(0.18, 0.22, h, 12), marble);
+          shaft.position.y = 0.24 + h * 0.5;
+          col.add(shaft);
+          const capital = new Mesh(new BoxGeometry(0.5, 0.18, 0.5), gold24);
+          capital.position.y = 0.24 + h;
+          col.add(capital);
+          // Spinning multi-ring Celestial Astrolabe Sphere hovering majestically above each temple pillar!
+          const astro = new Group();
+          astro.position.y = h + 0.85;
+          const r1 = glow(new Mesh(new TorusGeometry(0.42, 0.018, 8, 40), starGold));
+          const r2 = glow(new Mesh(new TorusGeometry(0.3, 0.014, 8, 36), i % 2 === 0 ? starCyan : starViolet));
+          r2.rotation.x = Math.PI / 3;
+          const core = glow(new Mesh(new OctahedronGeometry(0.12, 0), starGold));
+          astro.add(r1, r2, core);
+          col.add(astro);
+          spheres.push({ a: r1, b: r2, core, ph: i * 0.85 + side });
+          g.add(col);
+        }
+      });
+      this.realmAnimators.push({
+        realm: 6,
+        fn: (t) => {
+          for (const s of spheres) {
+            s.a.rotation.y = t * 0.48 + s.ph;
+            s.a.rotation.x = Math.sin(t * 0.35 + s.ph) * 0.35;
+            s.b.rotation.y = -t * 0.72 + s.ph;
+            s.b.rotation.z = t * 0.52;
+            s.core.rotation.y = t * 1.4;
+          }
+        },
+      });
+      g.visible = false;
+      this.realmGroups.set(6, g);
+      this.realmRoot.add(g);
+    }
+  }
+
+  /** Switches the active 3D course landmark world & gate/trail palette for Academy Stages 1..6 (null = Open Lab). */
+  setRealm(step: StageRealmId | null): void {
+    if (this.realm === step) return;
+    this.realm = step;
+    this.applyThemeAndRealm();
+  }
+
   /** Localized gate titles (5 dimensions) and the ghost comparison line; badges redraw on the next frame. */
   setLabels(dims: Record<string, string>, ghostTemplate: string): void {
     Object.assign(DIM_LABEL, dims);
@@ -469,20 +823,36 @@ export class FlightCourse {
 
   setTheme(id: ThemeId): void {
     this.theme = id;
+    this.applyThemeAndRealm();
+  }
+
+  private applyThemeAndRealm(): void {
+    const id = this.theme;
     const mon = id === 'monument';
-    for (const g of this.gates) {
+    const realmDef = getStageRealm(this.realm);
+    const rp = realmDef ? realmDef.palettes[id] : null;
+    const pastelFallback = ['#f0a58f', '#b59ad8', '#f5c98a', '#8fb4e6', '#ee9bb0'];
+    this.gates.forEach((g, idx) => {
       g.atelier.visible = !mon;
       g.monument.visible = mon;
+      // Tint Monument stone arches to harmonize with the active Stage Realm!
+      const archMesh = g.monument.children[0] as Mesh | undefined;
+      if (archMesh && archMesh.material instanceof MeshStandardMaterial) {
+        archMesh.material.color.set(rp ? (idx % 2 === 0 ? rp.landmarkPrimary : rp.landmarkSecondary) : pastelFallback[idx]!);
+      }
       g.badgeKey = '';
+    });
+    this.atelierSide.visible = !mon && !realmDef;
+    this.monumentSide.visible = mon && !realmDef;
+    for (const [stepId, grp] of this.realmGroups) {
+      grp.visible = stepId === this.realm;
     }
-    this.atelierSide.visible = !mon;
-    this.monumentSide.visible = mon;
-    (this.floor.material as MeshStandardMaterial).color.set(mon ? '#7d6491' : '#0d1626');
-    this.staffMat.uniforms.uColor!.value.set(mon ? '#fff0d8' : '#ffcf7a');
+    (this.floor.material as MeshStandardMaterial).color.set(rp ? rp.floorColor : mon ? '#7d6491' : '#0d1626');
+    this.staffMat.uniforms.uColor!.value.set(rp ? rp.staffColor : mon ? '#fff0d8' : '#ffcf7a');
     this.staffMat.uniforms.uOpacity!.value = mon ? 0.2 : 0.16;
-    (this.notes.material as PointsMaterial).color.set(mon ? '#fff4e0' : '#ffe0a0');
-    this.trailMat.uniforms.uColor!.value.set(mon ? '#ff9a7a' : '#5fa8ff');
-    this.trailMat.uniforms.uHead!.value.set(mon ? '#ffc2a8' : '#a8dcff');
+    (this.notes.material as PointsMaterial).color.set(rp ? rp.moteColor : mon ? '#fff4e0' : '#ffe0a0');
+    this.trailMat.uniforms.uColor!.value.set(rp ? rp.trailColor : mon ? '#ff9a7a' : '#5fa8ff');
+    this.trailMat.uniforms.uHead!.value.set(rp ? rp.trailHead : mon ? '#ffc2a8' : '#a8dcff');
     for (const o of this.markers.children) {
       if (o instanceof Sprite) {
         o.material.map?.dispose();
@@ -606,10 +976,18 @@ export class FlightCourse {
     }
     this.notes.geometry.attributes.position!.needsUpdate = true;
 
+    // Animate active Stage Realm 3D landmarks (spinning wind turbines, floating cloud islands, cyber hexes, sanctum astrolabes)
+    if (this.realm && !reducedMotion && this.group.visible) {
+      for (const a of this.realmAnimators) {
+        if (a.realm === this.realm) a.fn(t);
+      }
+    }
+
     const track = this.track;
     const mon = this.theme === 'monument';
-    const idle = new Color(mon ? '#3fe0b0' : '#ffcf7a');
-    const pass = new Color(mon ? '#ffd66b' : '#7dffc8');
+    const rp = getStageRealm(this.realm)?.palettes[this.theme] ?? null;
+    const idle = new Color(rp ? rp.gateIdle : mon ? '#3fe0b0' : '#ffcf7a');
+    const pass = new Color(rp ? rp.gatePass : mon ? '#ffd66b' : '#7dffc8');
     const miss = new Color('#ff2a4a');
     // Atelier gates sit on a dark sky under strong bloom: ~20 % less emissive while flying keeps the rings crisp
     // and stops them washing out the paper plane.

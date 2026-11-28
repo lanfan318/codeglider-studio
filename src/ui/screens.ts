@@ -19,6 +19,7 @@ import {
   type ProgressState,
 } from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
+import { STAGE_REALMS } from '../scene/stageRealms';
 import { aeroFor } from '../sim/flight';
 import {
   buildShowroomSpec,
@@ -418,11 +419,16 @@ export class GameScreens {
       const starRow = [1, 2, 3].map((k) => `<i class="${k <= s ? 'lit' : ''}">${k <= s ? '★' : '☆'}</i>`).join('');
       const gateLabel = t(STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
       const curseSub = t(`story.stage${m.step}.sub`);
-      return `<article class="map-node${unlocked ? ' unlocked' : ' locked'}${s > 0 ? ' cleared' : ''}${active ? ' current' : ''}">
+      const realm = STAGE_REALMS[m.step];
+      return `<article class="map-node${unlocked ? ' unlocked' : ' locked'}${s > 0 ? ' cleared' : ''}${active ? ' current' : ''}" data-realm="${m.step}" style="--realm-a:${realm.uiAccent};--realm-b:${realm.uiAccent2}">
         <div class="mn-head">
           <span class="mn-step">${esc(t('mission.ui.stageTag', { n: m.step }))}</span>
           <span class="mn-gate">${STAGE_ICONS[idx] ?? '✦'} ${esc(gateLabel)}</span>
           <span class="mn-stars">${unlocked ? starRow : '🔒'}</span>
+        </div>
+        <div class="mn-realm">
+          <b>${realm.icon} ${esc(t(realm.nameKey))}</b>
+          <small>${esc(t(realm.envTagKey))}</small>
         </div>
         <h3>${esc(t(m.titleKey))}</h3>
         <div class="mn-lore">${esc(curseSub)}</div>

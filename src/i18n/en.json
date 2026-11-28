@@ -816,6 +816,19 @@
   "skin.overdrive.mysteryName": "Hidden 4th Form · ???",
   "skin.overdrive.previewTag": "Click to preview (Stronger than pre-fall!)",
   "skin.overdrive.tier": "Hidden Skin 4 · Beyond Past-Life",
-  "skin.overdrive.desc": "Secret ultimate skin surpassing your past-life peak! Astral cosmos-gold wings surrounded by 4 counter-rotating celestial rings, 4 aurora ribbons & violet-gold shield!",
-  "skin.overdrive.unlock": "Secret Condition: Clear all 6 stages with 3★ on Stage 6 (or ≥ 15 total stars / 100% recovery)!"
+  "skin.overdrive.desc": "Secret ultimate skin surpassing your past-life peak! Obsidian serrated star-wings with 6 hovering seraphic bit-wings, dorsal star-core & rear sacred astrolabe thruster gate!",
+  "skin.overdrive.unlock": "Secret Condition: Clear all 6 stages with 3★ on Stage 6 (or ≥ 15 total stars / 100% recovery)!",
+
+  "realm.1.name": "Rust-Forge Foundry",
+  "realm.1.tag": "Iron Chain Gantries · Rising Forge Embers · Molten Runway",
+  "realm.2.name": "Emerald Tempest Canyon",
+  "realm.2.tag": "Jade Cliffs & Spinning Wind Turbines · High-Shear Gale",
+  "realm.3.name": "Glacial Mach Tunnel",
+  "realm.3.tag": "Hex Ice Crystal Spires · Falling Frost · Supersonic Archway",
+  "realm.4.name": "Sunlit Cloud Archipelago",
+  "realm.4.tag": "Floating Cloud Islands · Golden Sundial Spires · Thermal Updraft",
+  "realm.5.name": "Cyber Storm Matrix",
+  "realm.5.tag": "High-Voltage Neon Pylons · Floating Hex Monoliths · Storm Arcs",
+  "realm.6.name": "Celestial Zenith Sanctum",
+  "realm.6.tag": "24K Gold Colonnade · Giant Spinning Astrolabes · Starlight Skyway"
 }

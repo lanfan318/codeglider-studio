@@ -73,6 +73,7 @@ const hasExplicitTarget =
   params.has('preset') ||
   params.has('sample') ||
   params.get('explode') === '1' ||
+  params.get('skipIntro') === '1' ||
   autoLaunch ||
   freeze;
 
@@ -287,13 +288,19 @@ const cutscene = new SabotageCutscene({
   onRebornOath: () => {
     synth.rebornOath();
   },
-  onComplete: () => {
+  onComplete: (pilotName, goToMap) => {
     if (stage) {
       stage.anchor.position.set(0, 0, 0);
       stage.anchor.rotation.set(0, 0, 0);
     }
     setExplode(false);
-    completePrologueAndStartGrowth(true);
+    if (pilotName) setPilotName(pilotName, false);
+    if (goToMap) {
+      completePrologueAndStartGrowth(false);
+      setScreen('map');
+    } else {
+      completePrologueAndStartGrowth(true);
+    }
   },
   onAscensionComplete: () => {
     if (stage) {
@@ -1412,7 +1419,18 @@ $('code-tab').addEventListener('click', () => returnToWorkbench());
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => synth.unlock(), { capture: true });
 
 window.addEventListener('keydown', (e) => {
+  const target = e.target as HTMLElement | null;
+  const typing = target?.closest('textarea, input, select');
   if (cutscene.isOpen) {
+    if (typing) {
+      if (e.key === 'Enter' && cutscene.isOathReady) {
+        e.preventDefault();
+        cutscene.finish();
+      } else if (e.key === 'Escape') {
+        (target as HTMLElement).blur();
+      }
+      return;
+    }
     if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
       e.preventDefault();
       if (cutscene.isOathReady) cutscene.finish();
@@ -1426,8 +1444,6 @@ window.addEventListener('keydown', (e) => {
     launch();
     return;
   }
-  const target = e.target as HTMLElement | null;
-  const typing = target?.closest('textarea, input, select');
   if (e.key === 'Escape') {
     const open = overlays.find((o) => o.isOpen);
     if (open) {
@@ -1571,6 +1587,11 @@ if (ghostParam) {
   }
 }
 if (autoLaunch) launch();
+else if (!hasExplicitTarget) {
+  // Immediately launch the Google Flow Heavenly Tribulation Opening Film on page open!
+  state.prologueStep = 'off';
+  startSabotageCutscene();
+}
 
 (window as unknown as Record<string, unknown>).__cg = {
   get stats() {

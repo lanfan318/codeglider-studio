@@ -95,8 +95,8 @@ export interface CutsceneCallbacks {
   onAscendAwaken?(): void;
   /** Fired at Scene 4: Oath / Ascension chord plays & CTA unlocks. */
   onRebornOath(): void;
-  /** Player clicks opening `🛠️ 开始重修纸飞机 →`. */
-  onComplete(): void;
+  /** Player clicks opening `🛠️ 开始重修纸飞机 →` (optionally updating pilotName & jumping straight to Map). */
+  onComplete(pilotName?: string, goToMap?: boolean): void;
   /** Player clicks ascension finale `🌌 驾驭太虚星穹继续翱翔 →`. */
   onAscensionComplete?(): void;
 }
@@ -193,11 +193,21 @@ export class SabotageCutscene {
     document.body.appendChild(this.root);
 
     this.root.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cact]');
-      if (!b) return;
+      const target = e.target as HTMLElement;
+      const b = target.closest<HTMLButtonElement>('button[data-cact]');
+      if (!b) {
+        // Clicking anywhere on the muted autoplaying opening video unmutes full cinema audio immediately!
+        if (this.isVideoMode && !this.firedOath && this.videoEl.muted && !target.closest('.cs-oath-card, .cs-sub-card')) {
+          this.videoEl.muted = false;
+          if (this.videoEl.paused) void this.videoEl.play().catch(() => {});
+          this.renderTopHud();
+        }
+        return;
+      }
       const act = b.dataset.cact;
       if (act === 'skip-anim') this.skipToOath();
-      else if (act === 'begin') this.finish();
+      else if (act === 'begin') this.finish(false);
+      else if (act === 'begin-map') this.finish(true);
       else if (act === 'replay') this.play(this.pilotName, this.mode);
       else if (act === 'load-video') this.fileInput.click();
       else if (act === 'clear-video') void this.removeCustomVideo();
@@ -388,14 +398,18 @@ export class SabotageCutscene {
     this.renderTopHud();
   }
 
-  finish(): void {
+  finish(goToMap = false): void {
     if (!this.active) return;
+    const inp = this.oathCard.querySelector<HTMLInputElement>('#cutscene-pilot-input');
+    const typed = inp?.value.trim();
+    if (typed) this.pilotName = typed;
     const finishedMode = this.mode;
+    const finalName = this.pilotName.trim() || undefined;
     this.close();
     if (finishedMode === 'ascension_win') {
       this.cb.onAscensionComplete?.();
     } else {
-      this.cb.onComplete();
+      this.cb.onComplete(finalName, goToMap);
     }
   }
 
@@ -508,7 +522,7 @@ export class SabotageCutscene {
           : `<span class="cs-mode-tag">${isAscend ? `🌌 ${esc(t('cutscene.ascend.kicker', { name }))}` : `⚡ ${esc(t('cutscene.kicker', { name }))}`}</span>`;
     const muteBtn =
       this.isVideoMode && !this.firedOath
-        ? `<button type="button" class="cs-skip-btn cs-mute-btn" data-cact="toggle-mute">${this.videoEl.muted ? `🔇 ${esc(t('cutscene.unmute'))}` : `🔊 ${esc(t('cutscene.mute'))}`}</button>`
+        ? `<button type="button" class="cs-skip-btn cs-mute-btn${this.videoEl.muted ? ' sound-cta' : ''}" data-cact="toggle-mute">${this.videoEl.muted ? `🔊 ${esc(t('cutscene.tapUnmute'))}` : `🔊 ${esc(t('cutscene.mute'))}`}</button>`
         : '';
     const skipBtn = !this.firedOath
       ? `<button type="button" class="cs-skip-btn" data-cact="skip-anim">${esc(t('cutscene.skipAnim'))} ⏭</button>`
@@ -578,12 +592,17 @@ export class SabotageCutscene {
           </div>
         </div>`;
     } else {
+      const savedInputVal = this.pilotName.trim();
       this.oathCard.innerHTML = `
         <div class="cs-oath-card">
           <div class="cs-oath-kicker">🔥 ${esc(t('cutscene.oath.kicker'))}</div>
           <h2>${esc(t('cutscene.oath.title', { name }))}</h2>
           <p>${fmtTip(t('cutscene.oath.body', { name }))}</p>
           ${this.renderSkinRoadmap('oath-map', false)}
+          <div class="cs-name-inline">
+            <label for="cutscene-pilot-input">✎ ${esc(t('story.pact.title'))}</label>
+            <input id="cutscene-pilot-input" class="sn-input cs-inline-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="${esc(t('story.pact.placeholder'))}" value="${esc(savedInputVal)}" />
+          </div>
           <div class="cs-oath-actions">
             <button id="cutscene-begin-btn" type="button" class="game-cta start cs-begin-cta" data-cact="begin">
               <span class="cta-main">🛠️ ${esc(t('cutscene.oath.beginBtn', { name }))}</span>
@@ -591,6 +610,7 @@ export class SabotageCutscene {
             </button>
           </div>
           <div class="cs-oath-tools">
+            <button type="button" class="cs-tool-btn" data-cact="begin-map">🗺️ ${esc(t('cutscene.oath.goMapBtn'))}</button>
             <button type="button" class="cs-tool-btn" data-cact="replay">⟲ ${esc(t('cutscene.replayBtn'))}</button>
             <button type="button" class="cs-tool-btn" data-cact="load-video" title="${esc(t('cutscene.loadVideoTip'))}">🎞 ${esc(t('cutscene.loadVideoBtn'))}</button>
             ${modeSwitchBtn}

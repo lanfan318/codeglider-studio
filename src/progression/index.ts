@@ -73,6 +73,7 @@ export const PILOT_RANKS: readonly PilotRank[] = [
 
 export interface ProgressState {
   version: 1;
+  pilotName: string;
   parts: string[];
   achievements: AchievementId[];
   missionStars: Record<string, 0 | 1 | 2 | 3>;
@@ -91,9 +92,20 @@ export interface ProgressDelta {
   rankUp: PilotRank | null;
 }
 
+/** Sanitizes a player/grandmaster display name (collapses whitespace, strips control chars, caps at 16 code points). */
+export function sanitizePilotName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return [...cleaned].slice(0, 16).join('');
+}
+
 export function emptyProgress(): ProgressState {
   return {
     version: 1,
+    pilotName: '',
     parts: [],
     achievements: [],
     missionStars: {},
@@ -127,6 +139,7 @@ export function parseProgress(raw: string | null | undefined): ProgressState {
     }
     return {
       version: 1,
+      pilotName: sanitizePilotName(p.pilotName),
       parts: Array.isArray(p.parts) ? p.parts.filter((x): x is string => typeof x === 'string' && validPartIds.has(x)) : [],
       achievements: Array.isArray(p.achievements) ? p.achievements.filter((x): x is AchievementId => typeof x === 'string' && validAchIds.has(x as AchievementId)) : [],
       missionStars: stars,
@@ -144,6 +157,17 @@ export function parseProgress(raw: string | null | undefined): ProgressState {
 
 export function totalStarsOf(state: ProgressState): number {
   return Object.values(state.missionStars).reduce<number>((a, b) => a + b, 0);
+}
+
+/** Computes `0..100` % recovery of the player's legendary `Pro-Max-Ultra` glider across the 6 stages & 23 blueprints. */
+export function artifactRecoveryPct(state: ProgressState): number {
+  const clearedStages = Object.values(state.missionStars).filter((s) => s >= 1).length;
+  const stars = totalStarsOf(state);
+  if (stars >= 18 || (clearedStages >= 6 && (state.missionStars['m6-royal-master'] ?? 0) >= 2)) return 100;
+  const extraParts = Math.max(0, state.parts.length - 5);
+  if (clearedStages === 0 && stars === 0 && extraParts === 0) return 0;
+  const raw = clearedStages * 10 + stars * 1.5 + extraParts * 0.72;
+  return Math.min(99, Math.max(1, Math.round(raw)));
 }
 
 export function progressPointsOf(state: ProgressState): number {

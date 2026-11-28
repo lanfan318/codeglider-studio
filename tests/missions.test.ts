@@ -6,10 +6,12 @@ import { getPreset, PRESETS } from '../src/presets/index';
 import {
   ACHIEVEMENTS,
   ALL_COLLECTIBLES,
+  artifactRecoveryPct,
   emptyProgress,
   parseProgress,
   rankOf,
   recordEvent,
+  sanitizePilotName,
   totalStarsOf,
 } from '../src/progression/index';
 import { simulateFlight } from '../src/sim/index';
@@ -183,5 +185,27 @@ describe('Hangar progression, assist quota & dual-route defaults', () => {
     const chaos = buildShowroomSpec(SHOWROOM_SKINS.find((s) => s.id === 'chaos-wreck')!);
     expect(chaos.grade).toBe('F');
     expect(simulateFlight(chaos).crashed).toBe(true);
+  });
+
+  it('sanitizes & persists protagonist pilotName and monotonically computes Pro-Max-Ultra artifactRecoveryPct (0..100%)', () => {
+    expect(sanitizePilotName('  陈灏东\n\t ')).toBe('陈灏东');
+    expect(sanitizePilotName('12345678901234567890')).toBe('1234567890123456');
+    expect(sanitizePilotName(null)).toBe('');
+
+    const st = emptyProgress();
+    expect(st.pilotName).toBe('');
+    expect(artifactRecoveryPct(st)).toBe(0);
+
+    st.pilotName = sanitizePilotName('凌云子');
+    st.missionStars['m1-iron-anchors'] = 3;
+    const afterM1 = artifactRecoveryPct(st);
+    expect(afterM1).toBeGreaterThanOrEqual(14);
+    expect(afterM1).toBeLessThan(35);
+
+    const parsed = parseProgress(JSON.stringify(st));
+    expect(parsed.pilotName).toBe('凌云子');
+
+    for (const m of MISSIONS) st.missionStars[m.id] = 3;
+    expect(artifactRecoveryPct(st)).toBe(100);
   });
 });

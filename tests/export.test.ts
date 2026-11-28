@@ -119,4 +119,12 @@ describe('A4 fold-pattern SVG', () => {
     expect(wrapText('one two three four five six seven', 10, 60).length).toBeGreaterThan(1);
     expect(wrapText('沿绿色线把两侧机翼向下折平', 10, 50).every((l) => [...l].length <= 5)).toBe(true);
   });
+
+  it('emblazons sanitized protagonist pilotName onto the printable A4 artifact sheet safely', () => {
+    const { code, spec } = preset('royal-oop');
+    const svg = buildFoldSvg({ spec, code, lang: 'zh', title: 'royal.py', pilotName: '陈灏东 <Pro>' });
+    expect(svg).toContain('陈灏东 &lt;Pro&gt;');
+    expect(svg).toContain('Pro-Max-Ultra');
+    assertWellFormed(svg);
+  });
 });

@@ -363,6 +363,45 @@ export class FlightSynth {
     [0, 7, 12, 19].forEach((s, i) => this.note(84 + s, w + i * 0.045, 1.6, 0.09, false, 0, 'musicbox'));
   }
 
+  /** Dramatic sabotage sting when Lord Spaghetti injects the 6 bad-code curses! */
+  sabotageImpact(): void {
+    if (!this.ok()) return;
+    const ctx = this.ctx!;
+    const w = this.now() + 0.01;
+    // Deep ominous sub-drop + tritone slash
+    const sub = ctx.createOscillator();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(110, w);
+    sub.frequency.exponentialRampToValueAtTime(34, w + 0.9);
+    const sg = this.env(w, 0.008, 0.95, 0.24);
+    sub.connect(sg).connect(this.sfx!);
+    sub.start(w);
+    sub.stop(w + 1.05);
+    [48, 54, 61, 66].forEach((m, i) => this.note(m, w + i * 0.055, 0.85, 0.12, false, (i - 1.5) * 22, 'synth'));
+    this.noise(w, 0.55, 'bandpass', 2400, 320, 0.26, 2.4);
+    this.crackle(0.5);
+  }
+
+  /** Shattered shield + 5 iron paperclips slamming onto the broken draft plane. */
+  shatterAndClink(): void {
+    if (!this.ok()) return;
+    const w = this.now() + 0.01;
+    [96, 91, 87, 80, 73].forEach((m, i) => this.note(m, w + i * 0.035, 0.42, 0.09, false, i * 19, 'musicbox'));
+    this.noise(w, 0.38, 'highpass', 5200, 1800, 0.16, 1.2);
+    this.thump(w + 0.18, 0.34);
+    for (let i = 0; i < 4; i++) {
+      window.setTimeout(() => this.clink(), 90 + i * 110);
+    }
+  }
+
+  /** Heroic rebirth oath chord when the Reborn Grandmaster vows to reclaim Pro-Max-Ultra! */
+  rebornOath(): void {
+    if (!this.ok()) return;
+    const w = this.now() + 0.01;
+    [62, 69, 74, 78, 86].forEach((m, i) => this.note(m, w + i * 0.065, 1.5, 0.12, false, 0, 'musicbox'));
+    this.shimmer(w + 0.25);
+  }
+
   /** Electric Tesla crackle: 60 -> 240 Hz charge hum, then a swept noise discharge. */
   crackle(duration = 0.45): void {
     if (!this.ok()) return;

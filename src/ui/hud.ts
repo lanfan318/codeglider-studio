@@ -117,6 +117,7 @@ export class Hud {
       mission?: { step: number; titleKey: string; eval: MissionEvaluation; hasNext: boolean };
       trialSkinNameKey?: string;
       prologue?: boolean;
+      pilotName?: string;
     } | null,
   ): void {
     const box = document.getElementById('result');
@@ -150,12 +151,21 @@ export class Hud {
     const replayBtn = document.getElementById('result-replay') as HTMLButtonElement | null;
     const nextBtn = document.getElementById('result-next') as HTMLButtonElement | null;
 
+    const pname = r.pilotName?.trim() || t('story.defaultName');
+    const isGrandFinaleWin = !isPrologue && !isTrial && r.mission?.step === 6 && r.mission.eval.stars >= 1;
     if (prologueStory) {
       if (isPrologue) {
         prologueStory.innerHTML = `
           <div class="prologue-verdict">
-            <b>📉 ${esc(t('prologue.landTitle'))}</b>
-            <p>${fmtTip(t('prologue.landBody'))}</p>
+            <b>📉 ${esc(t('prologue.landTitleNamed', { name: pname }))}</b>
+            <p>${fmtTip(t('prologue.landBodyNamed', { name: pname }))}</p>
+          </div>`;
+        prologueStory.hidden = false;
+      } else if (isGrandFinaleWin) {
+        prologueStory.innerHTML = `
+          <div class="prologue-verdict coronation">
+            <b>👑 ${esc(t('story.finale.title', { name: pname }))}</b>
+            <p>${fmtTip(t('story.finale.body', { name: pname }))}</p>
           </div>`;
         prologueStory.hidden = false;
       } else {

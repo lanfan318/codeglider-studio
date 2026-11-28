@@ -372,6 +372,7 @@ export class Inspector {
       this.tutorialBar.hidden = true;
       return;
     }
+    const pname = this.progress?.pilotName || t('story.defaultName');
     const badgeKey = `tutorial.step${step}.badge`;
     const bodyKey = `tutorial.step${step}.body`;
     const dots = [1, 2, 3]
@@ -380,7 +381,7 @@ export class Inspector {
     this.tutorialBar.innerHTML = `
       <div class="tb-steps">${dots}</div>
       <span class="tb-badge">${esc(t(badgeKey))}</span>
-      <span class="tb-body">${fmtTip(t(bodyKey))}</span>
+      <span class="tb-body">${fmtTip(t(bodyKey, { name: pname }))}</span>
       <button type="button" class="tb-close" data-tact="dismiss" title="${esc(t('ui.close'))}">✕</button>`;
     this.tutorialBar.hidden = false;
   }

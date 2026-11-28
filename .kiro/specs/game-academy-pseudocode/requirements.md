@@ -47,3 +47,10 @@ Created with Kiro spec-driven development to evolve CodeGlider Studio from a sin
 **As a** first-time player or student opening CodeGlider,
 **I want** to first test-fly the gleaming S-Grade Royal Gold Full-Form Glider, experience its downgrade to the Stage 1 broken starter plane upon landing, and follow a 3-step highlighted Studio tutorial (`1/3 Inspect Red Module` → `2/3 Refactor/Assist & Watch Upgrade` → `3/3 Launch & Clear`),
 **so that** the core loop ("clean code grows the paper plane") is immediately clear and rewarding from the very first minute, while returning sessions open directly onto the 6-Stage Evolution Map.
+
+### US-5.7 Reborn Coding Grandmaster Story, Protagonist Name Binding & Sabotage Cutscene
+**As a** player or classroom student,
+**I want** an opening Soul Pact card where I enter my own protagonist name (`{pilotName}`), test-fly my past-life ultimate artifact (`{pilotName} · 纸飞机 Pro-Max-Ultra`), watch an animated widescreen Sabotage & Shatter cutscene (with optional Google Flow / Seedance MP4 override) where `Lord Spaghetti` (`面条魔尊`) curses my code into a 5-paperclip starter wreck, and track my 0%→100% artifact recovery across all 6 stages,
+**so that** refactoring bad code feels like an epic personal comeback story where every coding standard mastered reclaims a piece of my own legendary glider.
+- **AC-5.7.1**: `ProgressState.pilotName` (`sanitizePilotName`, max 16 chars, HTML-escaped everywhere) persists in `localStorage` and dynamically personalizes the Soul Pact opening, Prologue peak showcase, Sabotage Cutscene subtitles, Lobby/Map/Hangar passport, 3D Upgrade Emblem, Stage 6 Coronation verdict, and printable A4 SVG fold sheet (`svg.owner`).
+- **AC-5.7.2**: `SabotageCutscene` (`src/ui/cutscene.ts`) renders a 4-beat widescreen letterbox animation combining real-time Three.js 3D camera shake, crimson electric arcs, exploded-view module shatter, live morph into the Stage 1 5-paperclip starter plane, 2D Canvas curse-snippet VFX, procedural Web Audio stings (`sabotageImpact`, `shatterAndClink`, `rebornOath`), and optional local MP4/WebM custom video playback persisted via IndexedDB.

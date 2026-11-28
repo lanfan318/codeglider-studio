@@ -1,14 +1,16 @@
 // Frosted-glass overlays: GitHub / local-file importer, A4 fold-pattern export preview, presenter / judge guide drawer.
 // Every string goes through t(); each overlay re-renders itself on a language switch.
-import { t } from '../i18n/index';
+import { getLang, t } from '../i18n/index';
 import { importFromGithub, importLocalFile, ImportError, type ImportedFile } from '../import/github';
 import { SNAPSHOTS } from '../import/snapshots';
 import { MISSIONS } from '../missions/index';
 import {
   ACHIEVEMENTS,
   ALL_COLLECTIBLES,
+  artifactRecoveryPct,
   progressPointsOf,
   rankOf,
+  sanitizePilotName,
   totalStarsOf,
   type ProgressState,
 } from '../progression/index';
@@ -336,13 +338,17 @@ export class HangarModal extends Overlay {
     private readonly getState: () => ProgressState,
     private readonly onReset: () => void,
     private readonly onJumpMission: (step: number) => void,
+    private readonly onEditName?: () => void,
   ) {
     super('hangar-modal');
     this.panel.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!b) return;
       if (b.dataset.act === 'close') this.close();
-      else if (b.dataset.act === 'reset-progress') {
+      else if (b.dataset.act === 'edit-name') {
+        this.close();
+        this.onEditName?.();
+      } else if (b.dataset.act === 'reset-progress') {
         this.onReset();
         this.render();
       } else if (b.dataset.missionStep) {
@@ -362,6 +368,8 @@ export class HangarModal extends Overlay {
     const owned = new Set(st.parts);
     const starsTotal = totalStarsOf(st);
     const maxStars = MISSIONS.length * 3;
+    const pilotName = st.pilotName || t('story.defaultName');
+    const recovery = artifactRecoveryPct(st);
 
     const groups: { cat: (typeof ALL_COLLECTIBLES)[number]['category']; labelKey: string }[] = [
       { cat: 'nose', labelKey: 'module.nose.name' },
@@ -418,12 +426,13 @@ export class HangarModal extends Overlay {
         <div class="hg-rank">
           <span class="hg-rank-icon">${rank.icon}</span>
           <div class="hg-rank-meta">
-            <small>${esc(t('hangar.rank.label'))}</small>
-            <b>${esc(t(rank.titleKey))}</b>
+            <small>${esc(t('hangar.rank.label'))} · <button type="button" class="hg-rename-link" data-act="edit-name">✎ ${esc(t('story.renameShort'))}</button></small>
+            <b>${esc(pilotName)} · ${esc(t(rank.titleKey))}</b>
             <div class="hg-bar"><i style="width:${pct}%"></i></div>
           </div>
         </div>
         <div class="hg-stats">
+          <div><small>${esc(t('story.recoveryStat'))}</small><b>🗡 ${recovery}%</b></div>
           <div><small>${esc(t('hangar.stat.parts'))}</small><b>${st.parts.length}/${ALL_COLLECTIBLES.length}</b></div>
           <div><small>${esc(t('hangar.stat.stars'))}</small><b>★ ${starsTotal}/${maxStars}</b></div>
           <div><small>${esc(t('hangar.stat.best'))}</small><b>${st.bestDistanceM.toFixed(0)} m</b></div>
@@ -439,5 +448,71 @@ export class HangarModal extends Overlay {
         <small>${esc(t('hangar.footer'))}</small>
         <button type="button" class="ov-btn" data-act="reset-progress">↺ ${esc(t('hangar.reset'))}</button>
       </div>`;
+  }
+}
+
+// ------------------------------------------------------------------ quick rename modal (anytime mid-game)
+
+const RENAME_POOL_ZH = ['凌云子', '零Bug剑仙', '代码星君', '太虚架构师', '御风大能'] as const;
+const RENAME_POOL_EN = ['Archmage Ada', 'ZeroBug Sage', 'Lord Turing', 'Aether Weaver', 'Grandmaster Lin'] as const;
+
+export class NameModal extends Overlay {
+  private draft = '';
+  private rnd = 0;
+
+  constructor(
+    private readonly getCurrent: () => string,
+    private readonly onSave: (name: string) => void,
+  ) {
+    super('name-modal');
+    this.panel.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+      if (!b) return;
+      if (b.dataset.act === 'close') this.close();
+      else if (b.dataset.act === 'random') {
+        const pool = getLang() === 'zh' ? RENAME_POOL_ZH : RENAME_POOL_EN;
+        const pick = pool[this.rnd++ % pool.length]!;
+        this.draft = pick;
+        const inp = this.panel.querySelector<HTMLInputElement>('input[name="pname"]');
+        if (inp) {
+          inp.value = pick;
+          inp.focus();
+        }
+      }
+    });
+    this.panel.addEventListener('input', (e) => {
+      const inp = e.target as HTMLInputElement;
+      if (inp.name === 'pname') this.draft = inp.value;
+    });
+    this.panel.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = this.panel.querySelector<HTMLInputElement>('input[name="pname"]');
+      const clean = sanitizePilotName(inp ? inp.value : this.draft) || t('story.defaultName');
+      this.onSave(clean);
+      this.close();
+    });
+  }
+
+  override open(): void {
+    this.draft = this.getCurrent();
+    super.open();
+    requestAnimationFrame(() => {
+      const inp = this.panel.querySelector<HTMLInputElement>('input[name="pname"]');
+      inp?.focus();
+      inp?.select();
+    });
+  }
+
+  protected render(): void {
+    this.panel.innerHTML = `${this.head('story.renameTitle')}
+      <p class="ov-note" style="margin:0 0 12px">${esc(t('story.renameDesc'))}</p>
+      <form class="ov-form" novalidate>
+        <label for="cg-pname">${esc(t('story.pact.inputLabel'))}</label>
+        <div class="ov-row">
+          <input id="cg-pname" name="pname" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="${esc(t('story.pact.placeholder'))}" value="${esc(this.draft)}" />
+          <button type="button" class="ov-btn" data-act="random">🎲 ${esc(t('story.pact.randomBtn'))}</button>
+          <button type="submit" class="ov-btn primary">✓ ${esc(t('story.renameSave'))}</button>
+        </div>
+      </form>`;
   }
 }

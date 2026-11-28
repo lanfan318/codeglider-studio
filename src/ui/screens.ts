@@ -3,9 +3,17 @@
 // 2. CampaignMapScreen (`map`): Visual 6-stage Flight Academy route map with star progress & stage cards.
 // 3. ShowroomScreen (`showroom`): Dedicated Legendary Skin Showcase with `🛸 试飞` (isolated from player progression).
 // 4. WidgetController: Resizable & draggable top-right floating 3D glider companion widget inside the Code Studio, plus real-time Morph Evolution pills.
-import { t } from '../i18n/index';
+import { getLang, t } from '../i18n/index';
 import { MISSIONS } from '../missions/index';
-import { ALL_COLLECTIBLES, progressPointsOf, rankOf, totalStarsOf, type ProgressState } from '../progression/index';
+import {
+  ALL_COLLECTIBLES,
+  artifactRecoveryPct,
+  progressPointsOf,
+  rankOf,
+  sanitizePilotName,
+  totalStarsOf,
+  type ProgressState,
+} from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
 import { aeroFor } from '../sim/flight';
 import { SHOWROOM_SKINS, buildShowroomSpec, skinUnlockProgress, type ShowroomSkin } from '../spec/showroom';
@@ -13,6 +21,10 @@ import type { OrigamiChimeraSpec } from '../spec/types';
 import { variantLabel } from './inspector';
 
 export type GameScreen = 'lobby' | 'map' | 'studio' | 'showroom';
+export type PrologueStep = 'off' | 'name' | 'peak';
+
+const RANDOM_NAMES_ZH = ['凌云子', '零Bug剑仙', '代码星君', '太虚架构师', '御风大能', '玄机道君'] as const;
+const RANDOM_NAMES_EN = ['Archmage Ada', 'ZeroBug Sage', 'Lord Turing', 'Aether Weaver', 'Grandmaster Lin', 'Rune Architect'] as const;
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -30,7 +42,10 @@ const STAGE_GATE_KEYS = [
 export interface ScreenEvents {
   onNavigate(screen: GameScreen): void;
   onStartCurrent(): void;
+  onConfirmPilotName(name: string): void;
+  onEditPilotName(): void;
   onLaunchPrologue(): void;
+  onPlaySabotageAnim(): void;
   onSkipPrologue(): void;
   onReplayPrologue(): void;
   onOpenLab(): void;
@@ -52,18 +67,58 @@ export class GameScreens {
   private lastProgress: ProgressState | null = null;
   private lastRoute: 'lab' | 'academy' = 'lab';
   private lastStep = 1;
-  private prologueActive = false;
+  private prologueStep: PrologueStep = 'off';
+  private draftName = '';
+  private rndIdx = 0;
 
   constructor(private readonly ev: ScreenEvents) {
     this.lobbyEl = document.getElementById('lobby-screen')!;
     this.mapEl = document.getElementById('map-screen')!;
     this.showroomEl = document.getElementById('showroom-screen')!;
 
+    this.lobbyEl.addEventListener('input', (e) => {
+      const inp = e.target as HTMLInputElement;
+      if (inp.id === 'pilot-name-input') {
+        this.draftName = inp.value;
+      }
+    });
+
+    this.lobbyEl.addEventListener('submit', (e) => {
+      if ((e.target as HTMLElement).classList.contains('soul-name-form')) {
+        e.preventDefault();
+        this.submitPilotName();
+      }
+    });
+
     this.lobbyEl.addEventListener('click', (e) => {
+      const presetChip = (e.target as HTMLElement).closest<HTMLElement>('[data-pick-name]');
+      if (presetChip) {
+        const picked = presetChip.dataset.pickName ?? '';
+        this.draftName = picked;
+        const inp = this.lobbyEl.querySelector<HTMLInputElement>('#pilot-name-input');
+        if (inp) {
+          inp.value = picked;
+          inp.focus();
+        }
+        return;
+      }
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       if (!b) return;
       const act = b.dataset.act;
-      if (act === 'prologue-fly') this.ev.onLaunchPrologue();
+      if (act === 'random-name') {
+        const pool = getLang() === 'zh' ? RANDOM_NAMES_ZH : RANDOM_NAMES_EN;
+        const next = pool[this.rndIdx % pool.length]!;
+        this.rndIdx++;
+        this.draftName = next;
+        const inp = this.lobbyEl.querySelector<HTMLInputElement>('#pilot-name-input');
+        if (inp) {
+          inp.value = next;
+          inp.focus();
+        }
+      } else if (act === 'confirm-name') this.submitPilotName();
+      else if (act === 'edit-name') this.ev.onEditPilotName();
+      else if (act === 'prologue-fly') this.ev.onLaunchPrologue();
+      else if (act === 'play-sabotage') this.ev.onPlaySabotageAnim();
       else if (act === 'skip-prologue') this.ev.onSkipPrologue();
       else if (act === 'replay-prologue') this.ev.onReplayPrologue();
       else if (act === 'start-fly') this.ev.onStartCurrent();
@@ -78,7 +133,9 @@ export class GameScreens {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!b || b.disabled) return;
       if (b.dataset.act === 'back-lobby') this.ev.onNavigate('lobby');
+      else if (b.dataset.act === 'edit-name') this.ev.onEditPilotName();
       else if (b.dataset.act === 'replay-prologue') this.ev.onReplayPrologue();
+      else if (b.dataset.act === 'play-sabotage') this.ev.onPlaySabotageAnim();
       else if (b.dataset.act === 'toggle-unlock') this.ev.onToggleUnlockAll();
       else if (b.dataset.act === 'open-hangar') this.ev.onOpenHangar();
       else if (b.dataset.stage) this.ev.onSelectMission(Number(b.dataset.stage));
@@ -103,6 +160,14 @@ export class GameScreens {
     });
   }
 
+  private submitPilotName(): void {
+    const inp = this.lobbyEl.querySelector<HTMLInputElement>('#pilot-name-input');
+    const raw = inp ? inp.value : this.draftName;
+    const clean = sanitizePilotName(raw) || sanitizePilotName(this.lastProgress?.pilotName) || t('story.defaultName');
+    this.draftName = clean;
+    this.ev.onConfirmPilotName(clean);
+  }
+
   get activeSkin(): ShowroomSkin {
     return SHOWROOM_SKINS.find((s) => s.id === this.activeSkinId) ?? SHOWROOM_SKINS[0]!;
   }
@@ -113,17 +178,26 @@ export class GameScreens {
     progress: ProgressState,
     route: 'lab' | 'academy',
     missionStep: number,
-    prologueActive = false,
+    prologueStep: PrologueStep = 'off',
   ): void {
+    const prevStep = this.prologueStep;
     this.lastSpec = spec;
     this.lastTitle = title;
     this.lastProgress = progress;
     this.lastRoute = route;
     this.lastStep = missionStep;
-    this.prologueActive = prologueActive;
+    this.prologueStep = prologueStep;
+    if (prologueStep === 'name' && prevStep !== 'name') {
+      this.draftName = progress.pilotName;
+    }
     this.renderLobby();
     this.renderMap();
     this.renderShowroom();
+    if (prologueStep === 'name' && prevStep !== 'name') {
+      requestAnimationFrame(() => {
+        this.lobbyEl.querySelector<HTMLInputElement>('#pilot-name-input')?.focus();
+      });
+    }
   }
 
   relabel(): void {
@@ -138,28 +212,77 @@ export class GameScreens {
     const spec = this.lastSpec;
     const prog = this.lastProgress;
     if (!spec || !prog) return;
+    const pilotName = prog.pilotName || t('story.defaultName');
+    const recovery = artifactRecoveryPct(prog);
 
-    if (this.prologueActive) {
+    // Act 0: Soul Pact — Enter Protagonist's True Name (`name`)
+    if (this.prologueStep === 'name') {
+      const presets = (getLang() === 'zh' ? RANDOM_NAMES_ZH : RANDOM_NAMES_EN).slice(0, 3);
+      const chips = presets
+        .map((n) => `<button type="button" class="sn-chip" data-pick-name="${esc(n)}">${esc(n)}</button>`)
+        .join('');
+      this.lobbyEl.innerHTML = `
+        <div class="lobby-left prologue-card soul-pact-card">
+          <div class="prologue-pill">📜 ${esc(t('story.pact.kicker'))}</div>
+          <div class="lobby-hero">
+            <h1>${esc(t('story.pact.title'))}</h1>
+            <p class="lobby-tag">${fmtTip(t('story.pact.lead'))}</p>
+          </div>
+          <form class="soul-name-form" novalidate>
+            <label class="sn-label" for="pilot-name-input">${esc(t('story.pact.inputLabel'))}</label>
+            <div class="sn-row">
+              <input
+                id="pilot-name-input"
+                class="sn-input"
+                type="text"
+                maxlength="16"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="${esc(t('story.pact.placeholder'))}"
+                value="${esc(this.draftName)}"
+              />
+              <button type="button" class="sn-dice" data-act="random-name" title="${esc(t('story.pact.randomTip'))}">🎲 ${esc(t('story.pact.randomBtn'))}</button>
+            </div>
+            <div class="sn-presets">
+              <small>${esc(t('story.pact.quickPick'))}</small>
+              ${chips}
+            </div>
+            <button type="submit" class="game-cta start prologue-cta" data-act="confirm-name">
+              <span class="cta-main">⚡ ${esc(t('story.pact.confirmBtn'))}</span>
+              <small>${esc(t('story.pact.confirmSub'))}</small>
+            </button>
+          </form>
+          <button type="button" class="prologue-skip" data-act="skip-prologue">${esc(t('prologue.skip'))}</button>
+        </div>
+        <div class="lobby-hint">🖱 ${esc(t('lobby.dragHint'))}</div>`;
+      return;
+    }
+
+    // Act 1: Past-Life Peak — Test-Fly `{name} · Glider Pro-Max-Ultra` (`peak`)
+    if (this.prologueStep === 'peak') {
       const royalSkin = SHOWROOM_SKINS[0]!;
       const royalSpec = buildShowroomSpec(royalSkin);
       this.lobbyEl.innerHTML = `
         <div class="lobby-left prologue-card">
-          <div class="prologue-pill">✨ ${esc(t('prologue.kicker'))}</div>
+          <div class="prologue-top-row">
+            <div class="prologue-pill">✨ ${esc(t('prologue.kickerNamed', { name: pilotName }))}</div>
+            <button type="button" class="sn-edit-pill" data-act="edit-name">✎ ${esc(t('story.renameShort'))}</button>
+          </div>
           <div class="lobby-hero">
-            <h1>CodeGlider</h1>
-            <p class="lobby-tag">${esc(t('prologue.lead'))}</p>
+            <h1 class="story-h1">${esc(t('story.artifactTitle', { name: pilotName }))}</h1>
+            <p class="lobby-tag">${fmtTip(t('prologue.leadNamed', { name: pilotName }))}</p>
           </div>
           <div class="prologue-steps">
-            <div class="ps-item active"><b>1</b><span>${esc(t('prologue.step1'))}</span></div>
-            <div class="ps-item"><b>2</b><span>${esc(t('prologue.step2'))}</span></div>
-            <div class="ps-item"><b>3</b><span>${esc(t('prologue.step3'))}</span></div>
+            <div class="ps-item active"><b>1</b><span>${esc(t('prologue.step1Named', { name: pilotName }))}</span></div>
+            <div class="ps-item"><b>2</b><span>${esc(t('prologue.step2Named'))}</span></div>
+            <div class="ps-item"><b>3</b><span>${esc(t('prologue.step3Named', { name: pilotName }))}</span></div>
           </div>
           <div class="lobby-craft prologue-craft">
             <div class="lc-top">
               <div class="seal" data-grade="S">S</div>
               <div class="lc-info">
-                <small>${esc(t('prologue.planeTag'))}</small>
-                <b>${esc(t(royalSkin.nameKey))}</b>
+                <small>${esc(t('prologue.planeTagNamed', { name: pilotName }))}</small>
+                <b>${esc(t('story.artifactName'))} · ${esc(t(royalSkin.nameKey))}</b>
                 <div class="lc-parts">
                   <span>${esc(t(`module.nose.${royalSpec.base.nose.variant}.name`))}</span><i>·</i>
                   <span>${esc(t(`module.wings.${royalSpec.base.wings.variant}.name`))}</span><i>·</i>
@@ -169,8 +292,11 @@ export class GameScreens {
               </div>
             </div>
             <button type="button" class="game-cta start prologue-cta" data-act="prologue-fly">
-              <span class="cta-main">🚀 ${esc(t('prologue.flyBtn'))}</span>
+              <span class="cta-main">🚀 ${esc(t('prologue.flyBtnNamed', { name: pilotName }))}</span>
               <small>${esc(t('prologue.flySub'))}</small>
+            </button>
+            <button type="button" class="prologue-anim-btn" data-act="play-sabotage">
+              🎬 ${esc(t('prologue.watchAnimBtn'))}
             </button>
           </div>
           <button type="button" class="prologue-skip" data-act="skip-prologue">${esc(t('prologue.skip'))}</button>
@@ -204,22 +330,25 @@ export class GameScreens {
 
     this.lobbyEl.innerHTML = `
       <div class="lobby-left">
-        <button type="button" class="lobby-passport" data-act="go-hangar">
-          <span class="lp-icon">${rank.icon}</span>
-          <div class="lp-meta">
-            <small>${esc(t('hangar.rank.label'))}</small>
-            <b>${esc(t(rank.titleKey))}</b>
-          </div>
-          <div class="lp-pills">
-            <span>🧩 ${prog.parts.length}/${ALL_COLLECTIBLES.length}</span>
-            <span>★ ${stars}/${maxStars}</span>
-          </div>
-        </button>
+        <div class="lobby-passport-row">
+          <button type="button" class="lobby-passport" data-act="go-hangar">
+            <span class="lp-icon">${rank.icon}</span>
+            <div class="lp-meta">
+              <small>${esc(t('hangar.rank.label'))} · 🗡 ${recovery}%</small>
+              <b>${esc(pilotName)} · ${esc(t(rank.titleKey))}</b>
+            </div>
+            <div class="lp-pills">
+              <span>🧩 ${prog.parts.length}/${ALL_COLLECTIBLES.length}</span>
+              <span>★ ${stars}/${maxStars}</span>
+            </div>
+          </button>
+          <button type="button" class="sn-icon-btn" data-act="edit-name" title="${esc(t('story.renameTip'))}">✎</button>
+        </div>
 
         <div class="lobby-hero">
-          <div class="lobby-kicker">${esc(t('lobby.kicker'))}</div>
+          <div class="lobby-kicker">${esc(t('lobby.kickerNamed', { name: pilotName }))}</div>
           <h1>CodeGlider</h1>
-          <p class="lobby-tag">${esc(t('lobby.tagline'))}</p>
+          <p class="lobby-tag">${esc(t('lobby.taglineNamed', { name: pilotName, pct: recovery }))}</p>
         </div>
 
         <div class="lobby-craft">
@@ -261,12 +390,12 @@ export class GameScreens {
             <span class="mc-go">→</span>
           </button>
           <button type="button" class="mode-card accent" data-act="replay-prologue">
-            <span class="mc-icon">✨</span>
+            <span class="mc-icon">🎬</span>
             <div class="mc-body">
               <b>${esc(t('prologue.replayTitle'))}</b>
               <small>${esc(t('prologue.replayDesc'))}</small>
             </div>
-            <span class="mc-badge">S</span>
+            <span class="mc-badge">Pro-Max</span>
           </button>
         </div>
       </div>
@@ -280,6 +409,8 @@ export class GameScreens {
     const maxStars = MISSIONS.length * 3;
     const pts = progressPointsOf(prog);
     const rank = rankOf(prog);
+    const pilotName = prog.pilotName || t('story.defaultName');
+    const recovery = artifactRecoveryPct(prog);
 
     const cards = MISSIONS.map((m, idx) => {
       const s = prog.missionStars[m.id] ?? 0;
@@ -287,6 +418,7 @@ export class GameScreens {
       const active = this.lastRoute === 'academy' && this.lastStep === m.step;
       const starRow = [1, 2, 3].map((k) => `<i class="${k <= s ? 'lit' : ''}">${k <= s ? '★' : '☆'}</i>`).join('');
       const gateLabel = t(STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
+      const curseSub = t(`story.stage${m.step}.sub`);
       return `<article class="map-node${unlocked ? ' unlocked' : ' locked'}${s > 0 ? ' cleared' : ''}${active ? ' current' : ''}">
         <div class="mn-head">
           <span class="mn-step">${esc(t('mission.ui.stageTag', { n: m.step }))}</span>
@@ -294,6 +426,7 @@ export class GameScreens {
           <span class="mn-stars">${unlocked ? starRow : '🔒'}</span>
         </div>
         <h3>${esc(t(m.titleKey))}</h3>
+        <div class="mn-lore">${esc(curseSub)}</div>
         <p>${fmtTip(t(m.storyKey))}</p>
         <div class="mn-foot">
           <small>${fmtTip(t(m.starTargetsKey[0]))}</small>
@@ -318,10 +451,12 @@ export class GameScreens {
         <header class="map-head">
           <button type="button" class="pill" data-act="back-lobby">← ${esc(t('nav.lobby'))}</button>
           <div class="map-title">
-            <h2>🗺 ${esc(t('map.title'))}</h2>
-            <small>${esc(t('map.subtitle'))}</small>
+            <h2>🗺 ${esc(t('map.titleNamed', { name: pilotName }))}</h2>
+            <small>${esc(t('map.subtitleNamed', { name: pilotName }))}</small>
           </div>
           <div class="map-tools">
+            <button type="button" class="pill" data-act="edit-name">✎ ${esc(pilotName)}</button>
+            <button type="button" class="pill" data-act="play-sabotage">🎞 ${esc(t('cutscene.watchShort'))}</button>
             <button type="button" class="pill" data-act="replay-prologue">🎬 ${esc(t('prologue.replayShort'))}</button>
             <button type="button" class="pill" data-act="open-hangar">${rank.icon} ★ ${stars}/${maxStars} · ${pts} XP</button>
             <button type="button" class="pill${prog.teacherUnlockAll ? ' on' : ''}" data-act="toggle-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">
@@ -329,6 +464,14 @@ export class GameScreens {
             </button>
           </div>
         </header>
+        <div class="map-recovery-bar">
+          <div class="mrb-info">
+            <span>🗡 <b>${esc(t('map.recoveryTitle', { name: pilotName }))}</b></span>
+            <small>${esc(t('map.recoveryHint'))}</small>
+          </div>
+          <div class="mrb-track"><i style="width:${recovery}%"></i></div>
+          <b class="mrb-pct">${recovery}%</b>
+        </div>
         <div class="map-evo-track">${evoBar}</div>
         <div class="map-grid">${cards}</div>
       </div>`;
@@ -417,6 +560,7 @@ export class GameScreens {
 export interface WidgetEvents {
   onResize(): void;
   onUpgrade?(): void;
+  getPilotName?(): string;
 }
 
 const GRADE_RANK: Record<string, number> = { F: 0, D: 1, C: 2, B: 3, A: 4, S: 5 };
@@ -509,9 +653,11 @@ export class WidgetController {
 
     if (!upgrades.length) return;
     this.ev.onUpgrade?.();
+    const pname = this.ev.getPilotName?.().trim() ?? '';
+    const kicker = pname ? t('upgrade.bannerTitleNamed', { name: pname }) : t('upgrade.bannerTitle');
     this.diffEl.innerHTML = `
       <div class="up-badge">
-        <span class="up-kicker">✨ ${esc(t('upgrade.bannerTitle'))}</span>
+        <span class="up-kicker">✨ ${esc(kicker)}</span>
         <div class="up-items">${upgrades.slice(0, 3).map((c) => `<span>${esc(c)}</span>`).join('')}</div>
       </div>`;
     this.diffEl.hidden = false;

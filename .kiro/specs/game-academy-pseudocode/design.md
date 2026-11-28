@@ -39,3 +39,13 @@
   - Charge 1 (`3/3 → 2/3`): Eliminates fatal crash hazards / primary structural defect.
   - Charge 2 (`2/3 → 1/3`): Clears remaining gate blockers so the plane passes `5/5` wind-tunnel gates (`1–2★`).
   - Charge 3 (`1/3 → 0/3`): Completes docstrings, type hints, or `assert` tests for `3★` mastery.
+
+## 6. Reborn Grandmaster Narrative & Hybrid 3D/2D/Video Cutscene (`src/ui/cutscene.ts`)
+- **Protagonist Identity & Recovery (`src/progression/index.ts`)**:
+  - `sanitizePilotName(raw)` strips control characters, normalizes whitespace, and caps length at 16 code points; all UI and SVG outputs escape HTML/XML entities.
+  - `artifactRecoveryPct(state)` maps cleared stages (`0..6`), earned stars (`0..18`), and unlocked blueprints (`0..23`) monotonically onto `0..100%`.
+- **4-Beat Hybrid Cutscene (`SabotageCutscene`)**:
+  - `0.00–1.55 s` (**Zenith**): Widescreen `2.35:1` letterbox frames the live S-grade `Pro-Max-Ultra` glider inside a rotating golden formation halo while `Lord Spaghetti`'s silhouette approaches.
+  - `1.55–3.45 s` (**Sabotage Strike**): `Stage.triggerShake()` applies a drift-free damped camera offset, spawns crimson lightning filaments, blasts the 6 golden modules apart via `setExplode(true)`, and streams 6 real Python anti-pattern curses (`while True:`, `eval()`, `except: pass`, etc.) with `FlightSynth.sabotageImpact()`.
+  - `3.45–5.05 s` (**Artifact Shatter & Degrade**): Collapses and morphs the live 3D glider directly into `MISSIONS[0].starterCode` (crumpled homework sheet + 5 red paperclips) accompanied by 5 crimson seal stamps and `FlightSynth.shatterAndClink()`.
+  - `5.05 s+` (**Reborn Oath**): Plays `FlightSynth.rebornOath()` and presents the personalized Oath CTA (`#cutscene-begin-btn`) plus an IndexedDB-backed custom `.mp4/.webm` video loader so teachers or creators can optionally drop in AI-generated animations from Google Flow or Seedance without bloating the self-contained single-file HTML bundle.

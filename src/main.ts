@@ -14,10 +14,12 @@ import { getMission, MAX_MISSION_ASSISTS, MISSIONS, type MissionDef } from './mi
 import { getPreset, PRESETS } from './presets/index';
 import {
   ALL_COLLECTIBLES,
+  artifactRecoveryPct,
   emptyProgress,
   parseProgress,
   rankOf,
   recordEvent,
+  sanitizePilotName,
   type ProgressDelta,
   type ProgressState,
 } from './progression/index';
@@ -32,11 +34,12 @@ import type { CodexExample } from './spec/codex';
 import { buildSpec, buildSpecWithFacts, diagnoseFlight, explainModule, RULES, type Language, type OrigamiChimeraSpec } from './spec/index';
 import { moduleLines, modulesAtLine } from './spec/ownership';
 import { buildShowroomSpec, SHOWROOM_SKINS, type ShowroomSkin } from './spec/showroom';
+import { SabotageCutscene } from './ui/cutscene';
 import { Hud, type LabelText } from './ui/hud';
 import { Inspector, variantLabel } from './ui/inspector';
-import { ExportModal, GuideDrawer, HangarModal, ImportModal } from './ui/modals';
+import { ExportModal, GuideDrawer, HangarModal, ImportModal, NameModal } from './ui/modals';
 import { ModulePopover } from './ui/modulePopover';
-import { GameScreens, WidgetController, type GameScreen } from './ui/screens';
+import { GameScreens, WidgetController, type GameScreen, type PrologueStep } from './ui/screens';
 
 const FREEZE_T = 2.4;
 const CHARGE_SEC = 0.45;
@@ -131,7 +134,7 @@ syncRedPen(defaults.lang);
 
 const state = {
   screen: resolveInitialScreen(progress) as GameScreen,
-  prologueActive: !hasExplicitTarget && !progress.prologueDone,
+  prologueStep: (!hasExplicitTarget && !progress.prologueDone ? (progress.pilotName ? 'peak' : 'name') : 'off') as PrologueStep,
   route: routeInit.route as AppRoute,
   presetId: defaults.preset as string | null,
   fileName: null as string | null,
@@ -146,6 +149,8 @@ const state = {
   /** Spec currently displayed on the 3D stage (equals `spec` except inside Showroom / Opening Prologue). */
   stageSpec: null as OrigamiChimeraSpec | null,
 };
+
+const isPrologueActive = (): boolean => state.prologueStep !== 'off';
 
 type FlightMode = 'workbench' | 'charging' | 'flying' | 'landed';
 type SavedFlight = GhostInfo & { sourceHash: string };
@@ -199,27 +204,112 @@ const widget = new WidgetController({
     assembler?.playUpgrade();
     synth.chime();
   },
+  getPilotName: () => progress.pilotName,
 });
+
+const cutscene = new SabotageCutscene({
+  onPreparePeak: () => {
+    setExplode(false);
+    previewShowroomSkin(SHOWROOM_SKINS[0]!);
+    if (course) course.group.visible = false;
+    stage?.setWidgetMode(false);
+    stage?.setLeftInset(0);
+    stage?.resize();
+  },
+  onSabotageStrike: () => {
+    synth.unlock();
+    synth.sabotageImpact();
+    stage?.triggerShake(0.056, 1.35, true);
+    setExplode(true);
+  },
+  onDegradeMorph: () => {
+    synth.shatterAndClink();
+    setExplode(false);
+    const starterMission = MISSIONS[0]!;
+    const brokenSpec = buildSpec(starterMission.starterCode, { language: starterMission.language });
+    state.stageSpec = brokenSpec;
+    labelCache = new Map();
+    assembler?.update(brokenSpec, starterMission.starterCode, starterMission.fileName, false);
+    hud.setTelemetry(brokenSpec, brokenSpec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
+    stage?.triggerShake(0.034, 0.7, false);
+  },
+  onRebornOath: () => {
+    synth.rebornOath();
+  },
+  onComplete: () => {
+    setExplode(false);
+    completePrologueAndStartGrowth(true);
+  },
+});
+
+function setPilotName(rawName: string, toastFeedback = false): void {
+  const clean = sanitizePilotName(rawName) || t('story.defaultName');
+  progress.pilotName = clean;
+  saveProgress();
+  syncHangarPill();
+  if (state.spec && state.facts) {
+    const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
+    inspector.setRouteState(state.route, activeMission, mEval, progress);
+  }
+  inspector.relabel();
+  syncAllScreens();
+  cutscene.relabel();
+  if (hangarModal.isOpen) hangarModal.relabel();
+  if (toastFeedback) showToast(t('story.renamedToast', { name: clean }), 2200);
+}
+
+function startSabotageCutscene(): void {
+  synth.unlock();
+  if (!progress.pilotName) {
+    progress.pilotName = t('story.defaultName');
+    saveProgress();
+    syncHangarPill();
+  }
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
+  popover.close();
+  selectModule(null);
+  state.screen = 'lobby';
+  syncScreenDom();
+  cutscene.play(progress.pilotName);
+}
 
 const screens = new GameScreens({
   onNavigate: (scr) => {
-    state.prologueActive = false;
+    state.prologueStep = 'off';
     setScreen(scr);
   },
   onStartCurrent: () => launchOwn(),
+  onConfirmPilotName: (name) => {
+    synth.unlock();
+    setPilotName(name, false);
+    state.prologueStep = 'peak';
+    syncAllScreens();
+    assembler?.playUpgrade();
+    synth.chime();
+    showToast(t('story.pact.boundToast', { name: progress.pilotName }), 2600);
+  },
+  onEditPilotName: () => {
+    if (state.screen === 'lobby' && isPrologueActive()) {
+      state.prologueStep = 'name';
+      syncAllScreens();
+    } else {
+      nameModal.open();
+    }
+  },
   onLaunchPrologue: () => launchPrologue(),
+  onPlaySabotageAnim: () => startSabotageCutscene(),
   onSkipPrologue: () => completePrologueAndStartGrowth(false),
   onReplayPrologue: () => {
-    state.prologueActive = true;
+    state.prologueStep = 'name';
     setScreen('lobby');
   },
   onOpenLab: () => {
-    state.prologueActive = false;
+    state.prologueStep = 'off';
     setRoute('lab');
     setScreen('studio');
   },
   onSelectMission: (step) => {
-    state.prologueActive = false;
+    state.prologueStep = 'off';
     loadMission(step);
     setScreen('studio');
     if (step === 1 && !progress.tutorialDone) inspector.setTutorialStep(1);
@@ -307,10 +397,14 @@ const popover = new ModulePopover({
 
 const importModal = new ImportModal((file) => importFile(file));
 const exportModal = new ExportModal({
-  svg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title }) : ''),
+  svg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title, pilotName: progress.pilotName }) : ''),
   fileName: () => `codeglider-${state.title.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_') || 'glider'}-${state.spec?.grade ?? 'X'}.svg`,
 });
 const guide = new GuideDrawer(defaults.mode === 'classroom' ? 'classroom' : 'judge');
+const nameModal = new NameModal(
+  () => progress.pilotName,
+  (nextName) => setPilotName(nextName, true),
+);
 const hangarModal = new HangarModal(
   () => progress,
   () => resetProgress(),
@@ -318,14 +412,15 @@ const hangarModal = new HangarModal(
     loadMission(step);
     setScreen('studio');
   },
+  () => nameModal.open(),
 );
-const overlays = [importModal, exportModal, guide, hangarModal];
+const overlays = [importModal, exportModal, guide, hangarModal, nameModal];
 
 const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function syncAllScreens(): void {
   if (state.spec) {
-    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1, state.prologueActive);
+    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1, state.prologueStep);
   }
 }
 
@@ -345,8 +440,9 @@ function syncHangarPill(): void {
   const iconEl = hangarBtn.querySelector('[data-k="rank-icon"]');
   const countEl = hangarBtn.querySelector('[data-k="parts-count"]');
   if (iconEl) iconEl.textContent = rank.icon;
-  if (countEl) countEl.textContent = `${progress.parts.length}/${ALL_COLLECTIBLES.length}`;
-  hangarBtn.title = `${t(rank.titleKey)} · ${t('hangar.btn.title')}`;
+  const labelPrefix = progress.pilotName ? `${progress.pilotName} · ` : '';
+  if (countEl) countEl.textContent = `${labelPrefix}${progress.parts.length}/${ALL_COLLECTIBLES.length}`;
+  hangarBtn.title = `${progress.pilotName || t('story.defaultName')} · ${t(rank.titleKey)} · ${t('hangar.btn.title')}`;
 }
 
 let bannerTimer = 0;
@@ -440,6 +536,13 @@ function syncScreenDom(): void {
 
 function syncStageViewport(): void {
   if (!stage) return;
+  if (cutscene.isOpen) {
+    if (course) course.group.visible = false;
+    stage.setWidgetMode(false);
+    stage.setLeftInset(0);
+    requestAnimationFrame(() => stage?.resize());
+    return;
+  }
   if (flight.mode !== 'workbench') {
     if (course) course.group.visible = true;
     stage.setWidgetMode(false);
@@ -488,17 +591,18 @@ function restoreOwnGlider(): void {
 }
 
 function setScreen(next: GameScreen): void {
+  if (cutscene.isOpen) cutscene.close();
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   popover.close();
   const prev = state.screen;
-  if (next !== 'lobby') state.prologueActive = false;
+  if (next !== 'lobby') state.prologueStep = 'off';
   state.screen = next;
   syncScreenDom();
   syncAllScreens();
   if (next === 'showroom') {
     selectModule(null);
     previewShowroomSkin(screens.activeSkin);
-  } else if (next === 'lobby' && state.prologueActive) {
+  } else if (next === 'lobby' && isPrologueActive()) {
     selectModule(null);
     previewShowroomSkin(SHOWROOM_SKINS[0]!);
     hud.setFlightMode('workbench', false);
@@ -567,7 +671,7 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
     widget.setSelectedPart(state.selectedModule, spec);
   }
 
-  if (state.screen !== 'showroom' && !(state.screen === 'lobby' && state.prologueActive)) {
+  if (state.screen !== 'showroom' && !(state.screen === 'lobby' && isPrologueActive())) {
     state.stageSpec = spec;
     assembler?.update(spec, code, state.title, !fromUserEdit);
     hud.setTelemetry(spec, assembler?.paperclips ?? spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
@@ -748,7 +852,7 @@ function hoverModule(m: DnaModule | null, source: '3d' | 'chip', x = 0, y = 0): 
     hud.showTag(null, 0, 0);
     return;
   }
-  const isShowcase = state.screen === 'showroom' || (state.screen === 'lobby' && state.prologueActive);
+  const isShowcase = state.screen === 'showroom' || (state.screen === 'lobby' && isPrologueActive());
   const tip = tipFor(m, activeSpec, isShowcase ? null : state.facts);
   if (source === 'chip') {
     const chip = document.querySelector<HTMLElement>(`#chips [data-m="${m}"]`);
@@ -768,7 +872,7 @@ function setTheme(th: ThemeId): void {
   stage?.setTheme(th);
   course?.setTheme(th);
   const spec = state.stageSpec ?? state.spec;
-  if (state.screen === 'showroom' || (state.screen === 'lobby' && state.prologueActive)) {
+  if (state.screen === 'showroom' || (state.screen === 'lobby' && isPrologueActive())) {
     const sk = state.screen === 'showroom' ? screens.activeSkin : SHOWROOM_SKINS[0]!;
     assembler?.setTheme(th, sk.code, `${sk.id}.py`);
   } else if (spec) {
@@ -793,6 +897,7 @@ onLangChange((lang) => {
   labelCache = new Map();
   inspector.relabel();
   screens.relabel();
+  cutscene.relabel();
   hud.relabel();
   if (state.selectedModule && state.spec) widget.setSelectedPart(state.selectedModule, state.spec);
   if (flight.trialSkin && !trialBanner.hidden) {
@@ -880,7 +985,7 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
   flight.chargeStart = performance.now();
   flight.t = -1;
   if (isPrologue) {
-    trialBanner.textContent = `✨ ${t('prologue.flyBanner')}`;
+    trialBanner.textContent = `✨ ${t('prologue.flyBannerNamed', { name: progress.pilotName || t('story.defaultName') })}`;
     trialBanner.hidden = false;
   } else if (trialSkin) {
     trialBanner.textContent = `✨ ${t('showroom.trialBanner', { name: t(trialSkin.nameKey) })}`;
@@ -905,15 +1010,21 @@ function launchOwn(): void {
     saveProgress();
     inspector.setTutorialStep(0);
   }
-  if (state.screen === 'showroom' || (state.screen === 'lobby' && state.prologueActive)) restoreOwnGlider();
+  if (state.screen === 'showroom' || (state.screen === 'lobby' && isPrologueActive())) restoreOwnGlider();
   const spec = state.spec;
   if (!spec) return;
   const origin: GameScreen = state.screen === 'lobby' ? 'lobby' : 'studio';
   beginFlightWithSpec(spec, null, origin, false);
 }
 
-/** `🚀 开幕试飞`: launches the Ultimate S-Grade Royal Glider before downgrading to Stage 1 starter! */
+/** `🚀 开幕试飞`: launches `{name} · Pro-Max-Ultra` before triggering Lord Spaghetti's Sabotage Cutscene! */
 function launchPrologue(): void {
+  if (!progress.pilotName) {
+    progress.pilotName = t('story.defaultName');
+    saveProgress();
+    syncHangarPill();
+  }
+  state.prologueStep = 'peak';
   const royalSkin = SHOWROOM_SKINS[0]!;
   previewShowroomSkin(royalSkin);
   const spec = state.stageSpec;
@@ -923,9 +1034,12 @@ function launchPrologue(): void {
 
 /** Completes Prologue, downgrades glider to Stage 1 broken starter, and opens 3-step guided Studio (or Campaign Map). */
 function completePrologueAndStartGrowth(enterStage1 = true): void {
+  if (cutscene.isOpen) cutscene.close();
+  if (!progress.pilotName) progress.pilotName = t('story.defaultName');
   progress.prologueDone = true;
   saveProgress();
-  state.prologueActive = false;
+  syncHangarPill();
+  state.prologueStep = 'off';
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   if (enterStage1) {
     loadMission(1, !missionDrafts[MISSIONS[0]!.id]);
@@ -933,7 +1047,7 @@ function completePrologueAndStartGrowth(enterStage1 = true): void {
     restoreOwnGlider();
     synth.clink();
     inspector.setTutorialStep(1);
-    showToast(t('prologue.downgradedToast'), 3400);
+    showToast(t('prologue.downgradedToastNamed', { name: progress.pilotName }), 3600);
   } else {
     setScreen('map');
   }
@@ -948,8 +1062,15 @@ function launchTrial(skin: ShowroomSkin): void {
 }
 
 function launch(): void {
-  if ((state.screen === 'lobby' && state.prologueActive) || flight.prologue) launchPrologue();
-  else if (state.screen === 'showroom' || flight.trialSkin) launchTrial(flight.trialSkin ?? screens.activeSkin);
+  if ((state.screen === 'lobby' && isPrologueActive()) || flight.prologue) {
+    if (state.prologueStep === 'name') {
+      const inp = document.querySelector<HTMLInputElement>('#pilot-name-input');
+      setPilotName(inp?.value ?? progress.pilotName, false);
+      state.prologueStep = 'peak';
+      syncAllScreens();
+    }
+    launchPrologue();
+  } else if (state.screen === 'showroom' || flight.trialSkin) launchTrial(flight.trialSkin ?? screens.activeSkin);
   else launchOwn();
 }
 
@@ -973,15 +1094,12 @@ function land(): void {
   hud.setDistance(tr.distanceM);
 
   if (flight.prologue) {
-    hud.showResult({
-      grade: flight.grade,
-      distanceM: tr.distanceM,
-      gatesPassed: tr.gatesPassed,
-      crashed: tr.crashed,
-      ghostDelta: null,
-      trialSkinNameKey: flight.trialSkin?.nameKey,
-      prologue: true,
-    });
+    // Seamless transition from peak S-grade touchdown directly into Lord Spaghetti's Sabotage Cutscene!
+    window.setTimeout(() => {
+      if (flight.mode === 'landed' && flight.prologue) {
+        startSabotageCutscene();
+      }
+    }, 320);
     return;
   }
 
@@ -1021,6 +1139,7 @@ function land(): void {
     gatesPassed: tr.gatesPassed,
     crashed: tr.crashed,
     ghostDelta,
+    pilotName: progress.pilotName,
     diagnosis: state.spec ? diagnoseFlight(state.spec, tr) : undefined,
     mission:
       missionEval && activeMission
@@ -1147,6 +1266,14 @@ $('code-tab').addEventListener('click', () => returnToWorkbench());
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => synth.unlock(), { capture: true });
 
 window.addEventListener('keydown', (e) => {
+  if (cutscene.isOpen) {
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+      e.preventDefault();
+      if (cutscene.isOathReady) cutscene.finish();
+      else cutscene.skipToOath();
+    }
+    return;
+  }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     if (overlays.some((o) => o.isOpen)) return;
     e.preventDefault();
@@ -1253,7 +1380,7 @@ if (stage) {
       selectModule(state.selectedModule === hovered ? null : hovered);
     } else if (state.screen === 'lobby' && activeSpec) {
       selectModule(hovered);
-      popover.show(hovered, activeSpec, { x: e.clientX, y: e.clientY }, state.prologueActive ? [] : moduleLines(activeSpec, hovered, state.facts).lines);
+      popover.show(hovered, activeSpec, { x: e.clientX, y: e.clientY }, isPrologueActive() ? [] : moduleLines(activeSpec, hovered, state.facts).lines);
     }
   });
 }
@@ -1316,6 +1443,14 @@ if (autoLaunch) launch();
   loadMission,
   applyMissionAssist,
   launchPrologue,
+  playSabotage: () => startSabotageCutscene(),
+  skipCutsceneToOath: () => cutscene.skipToOath(),
+  cutsceneOpen: () => cutscene.isOpen,
+  cutsceneOathReady: () => cutscene.isOathReady,
+  prologueStep: () => state.prologueStep,
+  pilotName: () => progress.pilotName,
+  setPilotName: (n: string) => setPilotName(n, false),
+  recoveryPct: () => artifactRecoveryPct(progress),
   completePrologue: () => completePrologueAndStartGrowth(true),
   tutorialStep: () => inspector.currentTutorialStep,
   setCodeView: (v: 'pseudo' | 'code') => inspector.setCodeView(v),
@@ -1328,7 +1463,7 @@ if (autoLaunch) launch();
   },
   lang: () => getLang(),
   setLang: (l: Lang) => setLang(l),
-  exportSvg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title }) : ''),
+  exportSvg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title, pilotName: progress.pilotName }) : ''),
   launch,
   launchTrial: () => launchTrial(screens.activeSkin),
   back: returnToWorkbench,

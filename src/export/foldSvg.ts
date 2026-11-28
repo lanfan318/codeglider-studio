@@ -33,6 +33,8 @@ export interface FoldSvgInput {
   lang: Lang;
   /** File name shown in the header, e.g. `royal-oop.py`. */
   title: string;
+  /** Optional player / grandmaster name emblazoned on the artifact fold sheet. */
+  pilotName?: string;
   /** Predicted flight distance in metres. Defaults to the deterministic simulation of `spec`. */
   distanceM?: number;
   /** ISO date for the footer. Defaults to today. */
@@ -311,9 +313,15 @@ export function buildFoldSvg(input: FoldSvgInput): string {
 
   // ------------------------------------------------------------ header (nose, top-left corner)
   const header: string[] = [];
+  const owner = input.pilotName?.trim() ?? '';
   header.push(`<text x="14" y="24" font-size="12.5" font-weight="700" fill="${COLORS.ink}">${esc(tr('svg.heading'))}</text>`);
   header.push(`<text x="14" y="40" font-size="10" fill="${COLORS.code}" font-family="'Cascadia Mono', Consolas, monospace">${esc(tr('svg.file', { name: input.title }))}</text>`);
-  header.push(textBlock(wrapText(tr(`svg.family.${fam.wings}`), 9, 250), 14, 56, 9, 11.5, ` fill="${COLORS.dart}"`));
+  let famY = 56;
+  if (owner) {
+    header.push(`<text x="14" y="55" font-size="9.5" font-weight="700" fill="#b3102a">${esc(tr('svg.owner', { name: owner }))}</text>`);
+    famY = 70;
+  }
+  header.push(textBlock(wrapText(tr(`svg.family.${fam.wings}`), 9, 250), 14, famY, 9, 11.5, ` fill="${COLORS.dart}"`));
   // Step badges on the creases.
   const badges = [
     stepBadge(1, CX - CX * 0.5, noseTop + CX * 0.5 - 14, COLORS.mountain),

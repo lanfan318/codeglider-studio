@@ -343,6 +343,10 @@ export class Stage {
   private zoom = 1;
   private zoomTarget = 1;
   private zoomV = 0;
+  private shakeLeft = 0;
+  private shakeDur = 0.8;
+  private shakeAmp = 0;
+  private readonly shakeOffset = new Vector3();
   private lastArc = -1;
   private gateRings: Mesh[] = [];
   private width = 1;
@@ -853,6 +857,24 @@ export class Stage {
     this.zoomTarget = on ? baseZoom * EXPLODE_PULLBACK : baseZoom;
   }
 
+  /** Triggers a drift-free damped camera shake & optional crimson curse-lightning burst for story cutscenes. */
+  triggerShake(amplitude = 0.05, duration = 1.0, crimsonBurst = false): void {
+    if (this.frozen) return;
+    this.shakeAmp = amplitude;
+    this.shakeDur = Math.max(0.1, duration);
+    this.shakeLeft = this.shakeDur;
+    if (crimsonBurst) {
+      const nowT = performance.now() / 1000;
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2;
+        const r = 0.55 + (i % 3) * 0.18;
+        const from = new Vector3(Math.cos(a) * r, 0.52 + (i % 2) * 0.22, Math.sin(a) * r - 0.06);
+        const to = new Vector3((Math.cos(a * 2.3) * 0.14), (i % 3 - 1) * 0.03, (Math.sin(a * 1.7) * 0.16) - 0.05);
+        this.arcs.spawn(from, to, i % 3 === 0 ? '#ff9233' : '#ff2952', nowT, 19000 + i, 0.0068);
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ 4-beat camera
 
   /** Switches the camera beat. Entering a scripted beat from the workbench saves the orbit pose. */
@@ -1060,6 +1082,20 @@ export class Stage {
     }
     this.arcs.update(t, this.camera);
 
+    let shook = false;
+    if (this.shakeLeft > 0 && !reduceMotion && !this.frozen) {
+      this.shakeLeft = Math.max(0, this.shakeLeft - dt);
+      const decay = Math.pow(this.shakeLeft / this.shakeDur, 1.5);
+      const mag = this.shakeAmp * decay;
+      this.shakeOffset.set(
+        Math.sin(t * 53.1) * mag + Math.cos(t * 89.7) * mag * 0.45,
+        Math.cos(t * 61.3) * mag * 0.85,
+        Math.sin(t * 43.9) * mag * 0.5,
+      );
+      this.camera.position.add(this.shakeOffset);
+      shook = true;
+    }
+
     if (this.widgetMode) {
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.render(this.scene, this.camera);
@@ -1070,6 +1106,10 @@ export class Stage {
     } else {
       this.renderer.setClearColor(0x000000, 1);
       this.renderer.render(this.scene, this.camera);
+    }
+
+    if (shook) {
+      this.camera.position.sub(this.shakeOffset);
     }
   }
 

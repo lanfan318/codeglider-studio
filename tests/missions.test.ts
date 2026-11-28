@@ -13,6 +13,7 @@ import {
 } from '../src/progression/index';
 import { simulateFlight } from '../src/sim/index';
 import { buildSpec, buildSpecWithFacts } from '../src/spec/index';
+import { buildShowroomSpec, SHOWROOM_SKINS, skinUnlockProgress } from '../src/spec/showroom';
 
 describe('Flight Academy 6-stage campaign', () => {
   it('exposes 6 ordered Python missions resolvable by step or id', () => {
@@ -97,5 +98,17 @@ describe('Hangar progression & dual-route defaults', () => {
 
     const classroomPreset = new URLSearchParams('mode=classroom&preset=ladder-1');
     expect(resolveRoute(classroomPreset, 'classroom').route).toBe('lab');
+  });
+
+  it('provides 5 standalone Showroom skins built authentically from code without mutating progress', () => {
+    expect(SHOWROOM_SKINS.length).toBeGreaterThanOrEqual(5);
+    const prog = emptyProgress();
+    const royal = buildShowroomSpec(SHOWROOM_SKINS[0]!);
+    expect(royal.grade).toBe('S');
+    expect(skinUnlockProgress(royal, prog).owned).toBe(0);
+    expect(prog.parts).toEqual([]);
+    const chaos = buildShowroomSpec(SHOWROOM_SKINS.find((s) => s.id === 'chaos-wreck')!);
+    expect(chaos.grade).toBe('F');
+    expect(simulateFlight(chaos).crashed).toBe(true);
   });
 });

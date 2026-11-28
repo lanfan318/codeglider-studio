@@ -339,6 +339,7 @@ export class Stage {
   private readonly bloomLayers = new Layers();
   private readonly stash = new Map<Object3D, Material | Material[]>();
   private leftInset = 0;
+  private widgetMode = false;
   private zoom = 1;
   private zoomTarget = 1;
   private zoomV = 0;
@@ -812,6 +813,14 @@ export class Stage {
     this.resize();
   }
 
+  /** Tightens framing and centers projection when docked inside the top-right floating 3D glider widget. */
+  setWidgetMode(on: boolean): void {
+    this.widgetMode = on;
+    const baseZoom = on ? 0.88 : 1;
+    this.zoomTarget = this.exploded ? baseZoom * EXPLODE_PULLBACK : baseZoom;
+    this.resize();
+  }
+
   setZoom(f: number): void {
     this.zoomTarget = f;
   }
@@ -819,7 +828,8 @@ export class Stage {
   /** Exploded view framing: ~38 % camera pullback plus a slightly wider FOV (eased). */
   setExploded(on: boolean): void {
     this.exploded = on;
-    this.zoomTarget = on ? EXPLODE_PULLBACK : 1;
+    const baseZoom = this.widgetMode ? 0.88 : 1;
+    this.zoomTarget = on ? baseZoom * EXPLODE_PULLBACK : baseZoom;
   }
 
   // ------------------------------------------------------------------ 4-beat camera
@@ -958,9 +968,10 @@ export class Stage {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
-    // Centre the glider in the free area right of the code card (visual-craft rule 12).
-    const shift = w > 900 ? this.leftInset / 2 : 0;
-    this.camera.setViewOffset(w, h, -shift, 0, w, h);
+    // Centre the glider in the free area right of the code card when full-screen; clear offset inside the floating widget.
+    const shift = !this.widgetMode && w > 900 ? this.leftInset / 2 : 0;
+    if (shift !== 0) this.camera.setViewOffset(w, h, -shift, 0, w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     const size = this.renderer.getDrawingBufferSize(new Vector2());
     this.bloomComposer?.setSize(size.x / this.renderer.getPixelRatio(), size.y / this.renderer.getPixelRatio());

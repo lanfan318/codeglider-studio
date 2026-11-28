@@ -1,11 +1,10 @@
-// Browser entry: workbench + wind-tunnel flight + bilingual studio. Spec engine (pure) -> assembler (three.js) ->
-// floating UI; flight sim (pure) -> flight course + 4-beat camera + Web Audio synth in the same viewport.
-// URL: ?mode=classroom|judge  ?lang=en|zh  ?theme=atelier|monument  ?preset=royal-oop|vortex-async|fractal-recursion|
-//      spaghetti-script|ladder-1..5  ?explode=1  ?freeze=1  ?quality=low  ?kiosk=1  ?launch=1  ?freezeAt=0.55  ?ghost=ladder-1
-// Defaults: judge (web) = EN + Atelier + Royal OOP; classroom (?mode=classroom or the CLASSROOM_DEFAULT=1 build) =
-// 中文 + Monument + Ladder 1. Explicit URL parameters win.
+// Game & Studio entry:
+// 4-screen game architecture (`lobby` -> `map` -> `studio` [with top-right resizable 3D glider widget & `▶ 开始`]
+// -> `showroom` [dedicated Legendary Skin Showcase & `🛸 试飞`]), backed by the pure-TS DNA engine,
+// parametric 3D origami assembler, guided wind-tunnel flight sim, and Web Audio synth.
 import './styles.css';
 import { Vector2, Vector3 } from 'three';
+import type { CodeFacts } from './analysis/types';
 import { resolveDefaults, resolvePresetId, resolveRoute, type AppRoute } from './app/defaults';
 import { FlightSynth } from './audio/flightSynth';
 import { buildFoldSvg } from './export/foldSvg';
@@ -24,25 +23,26 @@ import {
 } from './progression/index';
 import { Assembler, type DnaModule } from './scene/assembler';
 import { FlightCourse, poseObject, type GhostInfo } from './scene/flightCourse';
-import { validateGeometry, buildGlider } from './scene/geometry/index';
+import { buildGlider, validateGeometry } from './scene/geometry/index';
 import { setRuleNotes } from './scene/materials/redPen';
 import { Stage, type Quality } from './scene/stage';
 import type { ThemeId } from './scene/themes';
 import { COURSE_FLOOR_Y, METERS_PER_L, RAIL_END_Z, sampleAt, simulateFlight, type FlightTrack } from './sim/index';
-import { buildSpec, buildSpecWithFacts, diagnoseFlight, explainModule, RULES, type Language, type OrigamiChimeraSpec } from './spec/index';
 import type { CodexExample } from './spec/codex';
+import { buildSpec, buildSpecWithFacts, diagnoseFlight, explainModule, RULES, type Language, type OrigamiChimeraSpec } from './spec/index';
 import { moduleLines, modulesAtLine } from './spec/ownership';
-import type { CodeFacts } from './analysis/types';
+import { buildShowroomSpec, type ShowroomSkin } from './spec/showroom';
 import { Hud, type LabelText } from './ui/hud';
 import { Inspector, variantLabel } from './ui/inspector';
 import { ExportModal, GuideDrawer, HangarModal, ImportModal } from './ui/modals';
 import { ModulePopover } from './ui/modulePopover';
+import { GameScreens, WidgetController, type GameScreen } from './ui/screens';
 
 const FREEZE_T = 2.4;
-const CARD_INSET = 408;
-const CARD_WIDE_INSET = 640;
 const CHARGE_SEC = 0.45;
 const LAND_HOLD = 0.5;
+const LOBBY_INSET = 410;
+const SHOWROOM_INSET = 390;
 
 const params = new URLSearchParams(location.search);
 const defaults = resolveDefaults(params, __CLASSROOM_DEFAULT__);
@@ -55,6 +55,14 @@ const quality: Quality = params.get('quality') === 'low' || params.get('quality'
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
 document.body.dataset.mode = defaults.mode;
+
+function resolveInitialScreen(): GameScreen {
+  const raw = params.get('screen')?.toLowerCase();
+  if (raw === 'lobby' || raw === 'map' || raw === 'studio' || raw === 'showroom') return raw;
+  if (params.has('mission') || params.has('stage') || params.has('preset') || params.has('sample')) return 'studio';
+  if (params.get('explode') === '1') return 'lobby';
+  return 'lobby';
+}
 
 const PROGRESS_KEY = 'cg.progress.v1';
 const DRAFTS_KEY = 'cg.missionDrafts.v1';
@@ -103,7 +111,6 @@ let missionDrafts: Record<string, string> = loadDrafts();
 let activeMission: MissionDef | null = null;
 let booted = false;
 
-/** Red-pen phrases on the ink atlas follow the UI language. */
 function syncRedPen(lang: Lang): void {
   const notes: Record<string, string> = {};
   for (const id of Object.keys(RULES)) notes[id] = translate(lang, `finding.${id}.redpen`);
@@ -113,24 +120,28 @@ setLang(defaults.lang);
 syncRedPen(defaults.lang);
 
 const state = {
+  screen: resolveInitialScreen() as GameScreen,
   route: routeInit.route as AppRoute,
   presetId: defaults.preset as string | null,
-  /** File name of imported code (overrides the preset-based title). */
   fileName: null as string | null,
   language: 'python' as Language,
   theme: defaults.theme as ThemeId,
   explode: params.get('explode') === '1',
-  codeHidden: false,
+  selectedModule: null as DnaModule | null,
   spec: null as OrigamiChimeraSpec | null,
   facts: null as CodeFacts | null,
   code: '',
   title: '',
+  /** Spec currently displayed on the 3D stage (equals `spec` except inside Showroom). */
+  stageSpec: null as OrigamiChimeraSpec | null,
 };
 
 type FlightMode = 'workbench' | 'charging' | 'flying' | 'landed';
 type SavedFlight = GhostInfo & { sourceHash: string };
 const flight = {
   mode: 'workbench' as FlightMode,
+  originScreen: 'studio' as GameScreen,
+  trialSkin: null as ShowroomSkin | null,
   track: null as FlightTrack | null,
   grade: 'S',
   ghost: null as GhostInfo | null,
@@ -146,11 +157,12 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const themeBtn = $('theme-toggle');
 const explodeBtn = $('explode-toggle');
 const explodePill = $('explode-pill');
-const codeBtn = $('code-toggle');
 const langBtn = $('lang-toggle');
+const screenNav = $('screen-nav');
 const routeToggle = $('route-toggle');
 const hangarBtn = $('hangar-btn');
 const unlockBanner = $('unlock-banner');
+const trialBanner = $('trial-banner');
 const toast = $('toast');
 
 let stage: Stage | null = null;
@@ -168,29 +180,58 @@ try {
 
 const synth = new FlightSynth();
 const hud = new Hud($('telemetry'), $('labels'), $('hover-tag'));
+
+const widget = new WidgetController({
+  onResize: () => stage?.resize(),
+  onStartFly: () => {
+    if (flight.mode === 'workbench') launchOwn();
+  },
+  onToggleExplode: () => setExplode(!state.explode),
+  onOpenCodex: (m, rect) => {
+    if (!state.spec) return;
+    popover.show(m, state.spec, rect, moduleLines(state.spec, m, state.facts).lines);
+  },
+});
+
+const screens = new GameScreens({
+  onNavigate: (scr) => setScreen(scr),
+  onStartCurrent: () => launchOwn(),
+  onOpenLab: () => {
+    setRoute('lab');
+    setScreen('studio');
+  },
+  onSelectMission: (step) => {
+    loadMission(step);
+    setScreen('studio');
+  },
+  onToggleUnlockAll: () => toggleTeacherUnlock(),
+  onOpenHangar: () => hangarModal.open(),
+  onSelectSkin: (skin) => previewShowroomSkin(skin),
+  onTrialFlySkin: (skin) => launchTrial(skin),
+  onGoCraftSkin: () => setScreen('studio'),
+});
+
 const inspector = new Inspector($('inspector'), {
   onPreset: (id) => loadPreset(id),
   onCode: (code) => {
-    if (code === state.code) return; // directive edits are already applied
+    if (code === state.code) return;
     if (state.route === 'academy' && activeMission) {
       missionDrafts[activeMission.id] = code;
       saveDrafts();
     } else {
-      // Typing (or Ctrl+Z) back to an untouched preset keeps its pill and title.
       const same = PRESETS.find((p) => p.code === code);
       state.presetId = same && !state.fileName ? same.id : null;
       inspector.setPresetActive(state.presetId);
     }
-    rebuild(code);
+    rebuild(code, true);
   },
-  onChip: (m, rect) => {
+  onSelectModule: (m) => {
+    if (flight.mode !== 'workbench') return;
+    selectModule(m);
+  },
+  onOpenCodex: (m, rect) => {
     if (flight.mode !== 'workbench' || !state.spec) return;
-    if (popover.open === m) {
-      popover.close();
-      select(null);
-      return;
-    }
-    select(m);
+    selectModule(m);
     hud.showTag(null, 0, 0);
     popover.show(m, state.spec, rect, moduleLines(state.spec, m, state.facts).lines);
   },
@@ -203,48 +244,37 @@ const inspector = new Inspector($('inspector'), {
     if (!spec || flight.mode !== 'workbench') return;
     for (const m of modulesAtLine(spec, line)) assembler?.pulse(m);
   },
-  onWideToggle: () => {
-    syncStageInset();
-  },
   onQuickLaunch: () => {
-    if (flight.mode === 'workbench') launch();
+    if (flight.mode === 'workbench') launchOwn();
   },
-  onOpenImport: () => {
-    importModal.open();
-  },
-  onSelectMission: (step) => {
-    loadMission(step);
-  },
+  onOpenImport: () => importModal.open(),
+  onOpenMap: () => setScreen('map'),
+  onCaptureGhost: () => captureGhost(),
+  onSelectMission: (step) => loadMission(step),
   onResetMission: () => {
     if (!activeMission) return;
     loadMission(activeMission.step, true);
     showToast(t('mission.ui.resetDone'), 1800);
   },
-  onToggleUnlockAll: () => {
-    progress.teacherUnlockAll = !progress.teacherUnlockAll;
-    saveProgress();
-    if (state.spec && state.facts) {
-      const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
-      inspector.setRouteState(state.route, activeMission, mEval, progress);
-    }
-    showToast(t(progress.teacherUnlockAll ? 'mission.ui.unlockedToast' : 'mission.ui.lockedToast'), 2000);
-  },
+  onToggleUnlockAll: () => toggleTeacherUnlock(),
 });
+
 const popover = new ModulePopover({
   onLoadExample: (example, variantName) => {
     popover.close();
-    select(null);
+    selectModule(null);
     loadCodexExample(example, variantName);
   },
   onJump: (line) => {
     popover.close();
-    select(null);
+    if (state.screen !== 'studio') setScreen('studio');
     inspector.jumpTo(line);
   },
   onClose: () => {
-    select(null);
+    // Keep pinned code highlight unless user clears it explicitly.
   },
 });
+
 const importModal = new ImportModal((file) => importFile(file));
 const exportModal = new ExportModal({
   svg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title }) : ''),
@@ -254,11 +284,25 @@ const guide = new GuideDrawer(defaults.mode === 'classroom' ? 'classroom' : 'jud
 const hangarModal = new HangarModal(
   () => progress,
   () => resetProgress(),
-  (step) => loadMission(step),
+  (step) => {
+    loadMission(step);
+    setScreen('studio');
+  },
 );
 const overlays = [importModal, exportModal, guide, hangarModal];
 
 const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function toggleTeacherUnlock(): void {
+  progress.teacherUnlockAll = !progress.teacherUnlockAll;
+  saveProgress();
+  if (state.spec && state.facts) {
+    const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
+    inspector.setRouteState(state.route, activeMission, mEval, progress);
+    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
+  }
+  showToast(t(progress.teacherUnlockAll ? 'mission.ui.unlockedToast' : 'mission.ui.lockedToast'), 2000);
+}
 
 function syncHangarPill(): void {
   const rank = rankOf(progress);
@@ -302,6 +346,7 @@ function applyProgressDelta(delta: ProgressDelta, celebrate = booted): void {
   saveProgress();
   syncHangarPill();
   if (hangarModal.isOpen) hangarModal.relabel();
+  if (state.spec) screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
   if (celebrate) showUnlockBanner(delta);
 }
 
@@ -316,6 +361,7 @@ function resetProgress(): void {
   if (state.spec && state.facts) {
     const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
     inspector.setRouteState(state.route, activeMission, mEval, progress);
+    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
   }
 }
 
@@ -344,6 +390,79 @@ function syncRouteTabs(): void {
   }
 }
 
+function syncScreenDom(): void {
+  document.body.dataset.screen = state.screen;
+  for (const b of screenNav.querySelectorAll<HTMLButtonElement>('[data-go-screen]')) {
+    const on = b.dataset.goScreen === state.screen;
+    b.classList.toggle('on', on);
+  }
+  $('lobby-screen').hidden = state.screen !== 'lobby';
+  $('map-screen').hidden = state.screen !== 'map';
+  $('inspector').hidden = state.screen !== 'studio';
+  $('showroom-screen').hidden = state.screen !== 'showroom';
+}
+
+function syncStageViewport(): void {
+  if (!stage) return;
+  if (flight.mode !== 'workbench') {
+    stage.setWidgetMode(false);
+    stage.setLeftInset(0);
+    return;
+  }
+  if (state.screen === 'studio') {
+    stage.setLeftInset(0);
+    stage.setWidgetMode(true);
+  } else if (state.screen === 'lobby') {
+    stage.setWidgetMode(false);
+    stage.setLeftInset(LOBBY_INSET);
+  } else if (state.screen === 'showroom') {
+    stage.setWidgetMode(false);
+    stage.setLeftInset(SHOWROOM_INSET);
+  } else {
+    stage.setWidgetMode(false);
+    stage.setLeftInset(0);
+  }
+  requestAnimationFrame(() => stage?.resize());
+}
+
+/** Previews a Legendary Skin on the full-screen 3D stage without altering the player's own code or progression. */
+function previewShowroomSkin(skin: ShowroomSkin): void {
+  const spec = buildShowroomSpec(skin);
+  state.stageSpec = spec;
+  labelCache = new Map();
+  assembler?.update(spec, skin.code, `${skin.id}.${skin.language === 'typescript' ? 'ts' : 'py'}`, true);
+  hud.setTelemetry(spec, spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
+  hud.setFlightMode('workbench', true);
+  synth.rustle();
+}
+
+/** Restores the player's own glider onto the 3D stage when leaving Showroom. */
+function restoreOwnGlider(): void {
+  if (!state.spec) return;
+  state.stageSpec = state.spec;
+  labelCache = new Map();
+  assembler?.update(state.spec, state.code, state.title, true);
+  hud.setTelemetry(state.spec, assembler?.paperclips ?? state.spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
+  hud.setFlightMode('workbench', false);
+}
+
+function setScreen(next: GameScreen): void {
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
+  popover.close();
+  const prev = state.screen;
+  state.screen = next;
+  syncScreenDom();
+  if (next === 'showroom') {
+    selectModule(null);
+    previewShowroomSkin(screens.activeSkin);
+  } else {
+    if (prev === 'showroom') restoreOwnGlider();
+    hud.setFlightMode('workbench', false);
+    if (next === 'studio' && state.spec) widget.resetBaseline(state.spec);
+  }
+  syncStageViewport();
+}
+
 function titleFor(): string {
   if (state.fileName) return state.fileName;
   const ext = state.language === 'python' ? 'py' : state.language === 'typescript' ? 'ts' : 'js';
@@ -353,10 +472,9 @@ function titleFor(): string {
 const MUTE_DIRECTIVE = /^\s*(#|\/\/)\s*@glider\b[^\n]*\bmute\b/im;
 let labelCache = new Map<DnaModule, ReturnType<LabelText>>();
 
-function rebuild(code: string): void {
+function rebuild(code: string, fromUserEdit = false): void {
   const prevHash = state.spec?.sourceHash;
   const { spec: rawSpec, facts } = buildSpecWithFacts(code, { language: state.language });
-  // 100% code-driven studio: visual modules always reflect true code DNA (`base`), never manual overrides.
   const spec: OrigamiChimeraSpec = { ...rawSpec, appearance: rawSpec.base };
   state.spec = spec;
   state.facts = facts;
@@ -366,18 +484,35 @@ function rebuild(code: string): void {
   const missionEval = state.route === 'academy' && activeMission ? activeMission.evaluate(code, facts, spec, null) : null;
   inspector.setRouteState(state.route, activeMission, missionEval, progress);
   inspector.setSpec(spec, state.title);
-  assembler?.update(spec, code, state.title);
-  hud.setTelemetry(spec, assembler?.paperclips ?? spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
+
+  // Keep pinned 3D-part <-> code-line highlights synced live as lines shift!
+  if (state.selectedModule) {
+    const own = moduleLines(spec, state.selectedModule, facts);
+    inspector.pinModuleHighlight(state.selectedModule, own.lines, own.primary, false);
+    widget.setSelectedPart(state.selectedModule, spec);
+  }
+
+  if (state.screen !== 'showroom') {
+    state.stageSpec = spec;
+    assembler?.update(spec, code, state.title, !fromUserEdit);
+    hud.setTelemetry(spec, assembler?.paperclips ?? spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
+  }
   synth.setDirectiveMute(MUTE_DIRECTIVE.test(code));
   syncAudioHud();
-  if (prevHash && prevHash !== spec.sourceHash) synth.rustle();
+  if (prevHash && prevHash !== spec.sourceHash) {
+    synth.rustle();
+    if (fromUserEdit) widget.notifyEdit(spec);
+    else widget.resetBaseline(spec);
+  } else if (!prevHash) {
+    widget.resetBaseline(spec);
+  }
   if (flight.mode === 'workbench') hud.setDistance(0);
   popover.refresh(spec, popover.open ? moduleLines(spec, popover.open, facts).lines : undefined);
   applyProgressDelta(recordEvent(progress, { spec }));
   syncHangarPill();
+  screens.sync(spec, state.title, progress, state.route, activeMission?.step ?? 1);
 }
 
-/** Applies a pending (debounced) edit right away, e.g. before Ctrl+Enter launches. */
 function syncCode(): void {
   if (inspector.code !== state.code) {
     if (state.route === 'academy' && activeMission) {
@@ -387,14 +522,15 @@ function syncCode(): void {
       state.presetId = null;
       inspector.setPresetActive(null);
     }
-    rebuild(inspector.code);
+    rebuild(inspector.code, true);
   }
 }
 
 function loadPreset(id: string): void {
   const p = getPreset(id) ?? PRESETS[0]!;
-  if (flight.mode !== 'workbench') returnToWorkbench();
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
   popover.close();
+  selectModule(null);
   state.route = 'lab';
   activeMission = null;
   syncRouteTabs();
@@ -403,7 +539,7 @@ function loadPreset(id: string): void {
   state.language = p.language;
   inspector.setPresetActive(p.id);
   inspector.setCode(p.code, p.language);
-  rebuild(p.code);
+  rebuild(p.code, false);
   state.code = inspector.code;
 }
 
@@ -412,6 +548,7 @@ function loadMission(step: number, resetToStarter = false): void {
   const m = getMission(target) ?? MISSIONS[0]!;
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   popover.close();
+  selectModule(null);
   state.route = 'academy';
   activeMission = m;
   syncRouteTabs();
@@ -425,9 +562,8 @@ function loadMission(step: number, resetToStarter = false): void {
   state.language = m.language;
   inspector.setPresetActive(null);
   inspector.setCode(code, m.language);
-  rebuild(code);
+  rebuild(code, false);
   state.code = inspector.code;
-  // Auto-ghost: race against the stage's broken starter plane so every refactor shows real +m improvement!
   const starterSpec = buildSpec(m.starterCode, { language: m.language });
   setGhost({ track: simulateFlight(starterSpec), appearance: starterSpec.base, grade: starterSpec.grade });
   flight.autoGhost = true;
@@ -445,8 +581,9 @@ function setRoute(route: AppRoute): void {
 }
 
 function importFile(file: ImportedFile): void {
-  if (flight.mode !== 'workbench') returnToWorkbench();
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
   popover.close();
+  selectModule(null);
   state.route = 'lab';
   activeMission = null;
   syncRouteTabs();
@@ -455,7 +592,8 @@ function importFile(file: ImportedFile): void {
   state.language = file.language;
   inspector.setPresetActive(null);
   inspector.setCode(file.code, file.language);
-  rebuild(file.code);
+  rebuild(file.code, false);
+  if (state.screen !== 'studio') setScreen('studio');
   showToast(t('ui.toast.imported', { name: file.name }));
 }
 
@@ -463,8 +601,9 @@ function loadCodexExample(example: CodexExample, variantName: string): void {
   if (example.kind === 'preset') {
     loadPreset(example.presetId);
   } else {
-    if (flight.mode !== 'workbench') returnToWorkbench();
+    if (flight.mode !== 'workbench') returnToWorkbench(true);
     popover.close();
+    selectModule(null);
     state.route = 'lab';
     activeMission = null;
     syncRouteTabs();
@@ -473,26 +612,34 @@ function loadCodexExample(example: CodexExample, variantName: string): void {
     state.language = example.language;
     inspector.setPresetActive(null);
     inspector.setCode(example.code, example.language);
-    rebuild(example.code);
+    rebuild(example.code, false);
     state.code = inspector.code;
   }
+  if (state.screen !== 'studio') setScreen('studio');
   showToast(t('ui.toast.codexLoaded', { variant: variantName }), 2200);
 }
 
-// ------------------------------------------------------------------ hover <-> code
+// ------------------------------------------------------------------ 3D Part Click <-> Persistent Code Highlight
 
 let hovered: DnaModule | null = null;
 let hoverSource: '3d' | 'chip' | null = null;
 
-function select(m: DnaModule | null): void {
-  inspector.select(m);
+function selectModule(m: DnaModule | null): void {
+  state.selectedModule = m;
   assembler?.setSelected(m);
+  if (m && state.spec) {
+    const own = moduleLines(state.spec, m, state.facts);
+    inspector.pinModuleHighlight(m, own.lines, own.primary, true);
+    widget.setSelectedPart(m, state.spec);
+  } else {
+    inspector.pinModuleHighlight(null, [], null, false);
+    widget.setSelectedPart(null, null);
+  }
 }
 
-function tipFor(m: DnaModule): { title: string; because: string; hint: string } {
-  const spec = state.spec!;
+function tipFor(m: DnaModule, spec: OrigamiChimeraSpec, facts: CodeFacts | null): { title: string; because: string; hint: string } {
   const e = explainModule(spec, m);
-  const own = moduleLines(spec, m, state.facts);
+  const own = moduleLines(spec, m, facts);
   const driver = e.driver === 'grade' ? `${t('dim.grade.name')} ${spec.grade}` : `${t(`dim.${e.driver}.name`)} ${Math.round(e.driverScore)}`;
   const lines = own.lines.length ? ` · ${t('ui.tip.lines', { lines: own.lines.slice(0, 4).join(', ') + (own.lines.length > 4 ? '…' : '') })}` : '';
   const f = e.relatedFindings[0];
@@ -500,33 +647,37 @@ function tipFor(m: DnaModule): { title: string; because: string; hint: string } 
   return {
     title: `${t(`module.${m}.name`)} · ${variantLabel(m, e.variant, spec)}`,
     because: `${t('ui.because')} ${driver}${lines}${finding}`,
-    hint: t('ui.tip.click'),
+    hint: state.screen === 'studio' ? t('studio.clickToPin') : t('ui.tip.click'),
   };
 }
 
-/** One entry point for 3D hover and DNA-chip hover/focus: 3D rim light, chip state, code lines, tooltip. */
 function hoverModule(m: DnaModule | null, source: '3d' | 'chip', x = 0, y = 0): void {
+  const activeSpec = state.stageSpec ?? state.spec;
   const changed = m !== hovered || source !== hoverSource;
   hovered = m;
   hoverSource = m ? source : null;
   if (changed) {
     assembler?.setHover(m);
     inspector.hoverChip(m);
-    if (m && state.spec) {
+    if (m && state.spec && state.screen === 'studio') {
       const own = moduleLines(state.spec, m, state.facts);
       inspector.highlightLines(own.lines, own.primary);
-    } else inspector.highlightLines([]);
+    } else {
+      inspector.highlightLines([]);
+    }
   }
-  if (!m || !state.spec || popover.open) {
+  if (!m || !activeSpec || popover.open || (state.screen === 'studio' && source === 'chip' && m === state.selectedModule)) {
     hud.showTag(null, 0, 0);
     return;
   }
-  const tip = tipFor(m);
+  const tip = tipFor(m, activeSpec, state.screen === 'showroom' ? null : state.facts);
   if (source === 'chip') {
-    const chip = document.querySelector<HTMLElement>(`#chips button[data-m="${m}"]`);
+    const chip = document.querySelector<HTMLElement>(`#chips [data-m="${m}"]`);
     const r = chip?.getBoundingClientRect();
-    if (r) hud.showTag(tip.title, r.left - 8, r.top - 86, tip.because, tip.hint);
-  } else hud.showTag(tip.title, x, y, tip.because, tip.hint);
+    if (r) hud.showTag(tip.title, r.right + 8, r.top - 6, tip.because, tip.hint);
+  } else {
+    hud.showTag(tip.title, x, y, tip.because, tip.hint);
+  }
 }
 
 // ------------------------------------------------------------------ theme / language / view
@@ -537,7 +688,13 @@ function setTheme(th: ThemeId): void {
   themeBtn.textContent = t(`ui.theme.${th}`);
   stage?.setTheme(th);
   course?.setTheme(th);
-  assembler?.setTheme(th, inspector.code, state.title);
+  const spec = state.stageSpec ?? state.spec;
+  if (state.screen === 'showroom') {
+    const sk = screens.activeSkin;
+    assembler?.setTheme(th, sk.code, `${sk.id}.py`);
+  } else if (spec) {
+    assembler?.setTheme(th, inspector.code, state.title);
+  }
 }
 
 function syncLangPill(): void {
@@ -554,13 +711,22 @@ onLangChange((lang) => {
   syncLangPill();
   syncHangarPill();
   themeBtn.textContent = t(`ui.theme.${state.theme}`);
-  codeBtn.textContent = state.codeHidden ? t('ui.code.show') : t('ui.code.hide');
   labelCache = new Map();
   inspector.relabel();
+  screens.relabel();
   hud.relabel();
+  if (state.selectedModule && state.spec) widget.setSelectedPart(state.selectedModule, state.spec);
+  if (flight.trialSkin && !trialBanner.hidden) {
+    trialBanner.textContent = `✨ ${t('showroom.trialBanner', { name: t(flight.trialSkin.nameKey) })}`;
+  }
   syncCourseLabels();
   syncRedPen(lang);
-  assembler?.refreshInk(inspector.code, state.title);
+  if (state.screen === 'showroom') {
+    const sk = screens.activeSkin;
+    assembler?.refreshInk(sk.code, `${sk.id}.py`);
+  } else {
+    assembler?.refreshInk(inspector.code, state.title);
+  }
   popover.refresh(state.spec);
   for (const o of overlays) o.relabel();
   if (hovered && hoverSource) hoverModule(hovered, hoverSource, pointer.x, pointer.y);
@@ -576,25 +742,9 @@ function setExplode(on: boolean): void {
   state.explode = on;
   explodeBtn.classList.toggle('on', on);
   explodePill.classList.toggle('on', on);
+  document.querySelector('[data-wact="explode"]')?.classList.toggle('on', on);
   assembler?.setExplode(on);
   stage?.setExploded(on);
-}
-
-function currentCardInset(): number {
-  if (state.codeHidden || flight.mode !== 'workbench') return 0;
-  return inspector.isWide ? Math.min(CARD_WIDE_INSET, Math.round(window.innerWidth * 0.52)) : CARD_INSET;
-}
-
-function syncStageInset(): void {
-  stage?.setLeftInset(currentCardInset());
-}
-
-function setCodeHidden(hidden: boolean): void {
-  state.codeHidden = hidden;
-  document.body.classList.toggle('code-hidden', hidden);
-  codeBtn.textContent = hidden ? t('ui.code.show') : t('ui.code.hide');
-  codeBtn.classList.toggle('on', hidden);
-  syncStageInset();
 }
 
 let toastTimer = 0;
@@ -609,7 +759,7 @@ function syncAudioHud(): void {
   hud.setAudio(synth.muted, synth.timbre);
 }
 
-// ------------------------------------------------------------------ flight
+// ------------------------------------------------------------------ flight: `▶ 开始` (own plane) vs `🛸 试飞` (Showroom skin)
 
 function setGhost(g: GhostInfo | null): void {
   flight.ghost = g;
@@ -617,7 +767,6 @@ function setGhost(g: GhostInfo | null): void {
   course?.setGhost(g);
 }
 
-/** `⚡ Ghost Diff`: freezes the current code's flight as the "before" ghost. */
 function captureGhost(): void {
   syncCode();
   const spec = state.spec;
@@ -627,45 +776,75 @@ function captureGhost(): void {
   showToast(t('ui.toast.ghostSaved', { grade: spec.grade, dist: flight.ghost!.track.distanceM.toFixed(0) }), 2600);
 }
 
-function launch(): void {
+function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin | null, origin: GameScreen): void {
   if (!stage || !assembler || !course) return;
-  syncCode();
-  const spec = state.spec;
-  if (!spec) return;
   synth.unlock();
+  flight.trialSkin = trialSkin;
+  flight.originScreen = origin;
   const track = simulateFlight(spec);
-  // Auto-ghost: the last completed flight of different code races the new one.
-  if (!flight.ghost && flight.autoGhost && flight.last && flight.last.sourceHash !== spec.sourceHash) setGhost(flight.last);
+  if (!trialSkin && !flight.ghost && flight.autoGhost && flight.last && flight.last.sourceHash !== spec.sourceHash) {
+    setGhost(flight.last);
+  }
   if (state.explode) setExplode(false);
   popover.close();
-  select(null);
   hoverModule(null, '3d');
   flight.track = track;
   flight.grade = spec.grade;
-  flight.pending = { track, appearance: spec.appearance, grade: spec.grade, sourceHash: spec.sourceHash };
+  flight.pending = trialSkin ? null : { track, appearance: spec.appearance, grade: spec.grade, sourceHash: spec.sourceHash };
   course.setTrack(track);
-  course.setGhost(flight.ghost);
+  course.setGhost(trialSkin ? null : flight.ghost);
   assembler.flying = true;
   stage.anchor.position.set(0, 0, 0);
   stage.anchor.rotation.set(0, 0, 0);
   flight.mode = 'charging';
   flight.chargeStart = performance.now();
   flight.t = -1;
-  stage.setLeftInset(0);
+  if (trialSkin) {
+    trialBanner.textContent = `✨ ${t('showroom.trialBanner', { name: t(trialSkin.nameKey) })}`;
+    trialBanner.hidden = false;
+  } else {
+    trialBanner.hidden = true;
+  }
+  hud.setFlightMode('charging', !!trialSkin);
+  syncStageViewport();
+  stage.resize();
   stage.setBeat('charging', { snap: freezeAt !== null });
-  hud.setFlightMode('charging');
   hud.setDistance(0);
   synth.stopFlight();
   synth.crackle(CHARGE_SEC);
 }
 
+/** `▶ 开始`: launches the player's own current glider! */
+function launchOwn(): void {
+  syncCode();
+  if (state.screen === 'showroom') restoreOwnGlider();
+  const spec = state.spec;
+  if (!spec) return;
+  const origin: GameScreen = state.screen === 'lobby' ? 'lobby' : 'studio';
+  beginFlightWithSpec(spec, null, origin);
+}
+
+/** `🛸 试飞`: launches a Legendary Showroom skin in isolated Trial Mode! */
+function launchTrial(skin: ShowroomSkin): void {
+  previewShowroomSkin(skin);
+  const spec = state.stageSpec;
+  if (!spec) return;
+  beginFlightWithSpec(spec, skin, 'showroom');
+}
+
+function launch(): void {
+  if (state.screen === 'showroom' || flight.trialSkin) launchTrial(flight.trialSkin ?? screens.activeSkin);
+  else launchOwn();
+}
+
 function startFlying(now: number): void {
-  if (!stage || !flight.track || !state.spec) return;
+  const activeSpec = flight.trialSkin ? state.stageSpec : state.spec;
+  if (!stage || !flight.track || !activeSpec) return;
   flight.mode = 'flying';
   flight.start = now;
   stage.setBeat('flying', { snap: freezeAt !== null });
-  hud.setFlightMode('flying');
-  synth.startFlight(flight.track, state.spec.grade, state.spec.base.aeroFx.rootMidi, flight.ghost?.track ?? null);
+  hud.setFlightMode('flying', !!flight.trialSkin);
+  synth.startFlight(flight.track, activeSpec.grade, activeSpec.base.aeroFx.rootMidi, flight.trialSkin ? null : (flight.ghost?.track ?? null));
 }
 
 function land(): void {
@@ -673,8 +852,21 @@ function land(): void {
   if (!stage || !tr) return;
   flight.mode = 'landed';
   stage.setBeat('landed', { crashed: tr.crashed });
-  hud.setFlightMode('landed');
+  hud.setFlightMode('landed', !!flight.trialSkin);
   hud.setDistance(tr.distanceM);
+
+  if (flight.trialSkin) {
+    hud.showResult({
+      grade: flight.grade,
+      distanceM: tr.distanceM,
+      gatesPassed: tr.gatesPassed,
+      crashed: tr.crashed,
+      ghostDelta: null,
+      trialSkinNameKey: flight.trialSkin.nameKey,
+    });
+    return;
+  }
+
   const ghostDelta = flight.ghost ? tr.distanceM - flight.ghost.track.distanceM : null;
   const missionEval =
     state.route === 'academy' && activeMission && state.spec && state.facts
@@ -691,6 +883,7 @@ function land(): void {
     });
     applyProgressDelta(delta, true);
     if (state.facts) inspector.setRouteState(state.route, activeMission, missionEval, progress);
+    screens.sync(state.spec, state.title, progress, state.route, activeMission?.step ?? 1);
   }
   hud.showResult({
     grade: flight.grade,
@@ -714,26 +907,45 @@ function land(): void {
 
 function returnToWorkbench(snapCamera = false): void {
   if (!stage || !assembler || !course || flight.mode === 'workbench') return;
+  const wasTrial = !!flight.trialSkin;
   flight.mode = 'workbench';
   flight.t = -1;
+  trialBanner.hidden = true;
   assembler.flying = false;
   stage.anchor.position.set(0, 0, 0);
   stage.anchor.rotation.set(0, 0, 0);
   course.setTrack(null);
   stage.setBeat('returning', { snap: snapCamera });
-  syncStageInset();
-  hud.setFlightMode('workbench');
+  if (wasTrial) {
+    flight.trialSkin = null;
+    state.screen = 'showroom';
+    syncScreenDom();
+    previewShowroomSkin(screens.activeSkin);
+  } else {
+    state.screen = flight.originScreen === 'lobby' ? 'studio' : flight.originScreen;
+    syncScreenDom();
+    hud.setFlightMode('workbench', false);
+  }
+  syncStageViewport();
+  stage.resize();
   hud.setDistance(0);
   synth.stopFlight();
 }
 
 // ------------------------------------------------------------------ controls
 
+$('brand-home').addEventListener('click', () => setScreen('lobby'));
+screenNav.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-go-screen]');
+  if (!b) return;
+  const target = b.dataset.goScreen as GameScreen;
+  if (target) setScreen(target);
+});
+
 themeBtn.addEventListener('click', () => setTheme(state.theme === 'atelier' ? 'monument' : 'atelier'));
 langBtn.addEventListener('click', () => toggleLang());
 explodeBtn.addEventListener('click', () => setExplode(!state.explode));
 explodePill.addEventListener('click', () => setExplode(!state.explode));
-codeBtn.addEventListener('click', () => setCodeHidden(!state.codeHidden));
 routeToggle.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-route]');
   if (b && (b.dataset.route === 'lab' || b.dataset.route === 'academy')) setRoute(b.dataset.route);
@@ -767,7 +979,15 @@ $('eq-btn').addEventListener('click', () => {
   syncAudioHud();
 });
 $('result-next').addEventListener('click', () => {
-  if (activeMission && activeMission.step < MISSIONS.length) loadMission(activeMission.step + 1);
+  if (activeMission && activeMission.step < MISSIONS.length) {
+    loadMission(activeMission.step + 1);
+    setScreen('studio');
+  }
+});
+$('result-craft').addEventListener('click', () => {
+  flight.trialSkin = null;
+  returnToWorkbench(true);
+  setScreen('studio');
 });
 $('result-back').addEventListener('click', () => returnToWorkbench());
 $('result-replay').addEventListener('click', () => launch());
@@ -775,13 +995,13 @@ $('result').addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-fix-line]');
   if (!btn) return;
   const line = Number(btn.dataset.fixLine);
+  flight.originScreen = 'studio';
   returnToWorkbench(true);
-  if (state.codeHidden) setCodeHidden(false);
+  setScreen('studio');
   inspector.openFixWorkspace(line);
 });
 $('code-tab').addEventListener('click', () => returnToWorkbench());
 
-// Audio may only start inside a user gesture.
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => synth.unlock(), { capture: true });
 
 window.addEventListener('keydown', (e) => {
@@ -805,7 +1025,8 @@ window.addEventListener('keydown', (e) => {
     }
     if (typing) return;
     if (flight.mode !== 'workbench') returnToWorkbench();
-    else select(null);
+    else if (state.selectedModule) selectModule(null);
+    else if (state.screen !== 'lobby') setScreen('lobby');
     return;
   }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -817,7 +1038,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (overlays.some((o) => o.isOpen)) return;
   if (e.key === ' ' || e.code === 'Space') {
-    if (target?.closest('button')) return; // let a focused button handle its own activation
+    if (target?.closest('button')) return;
     e.preventDefault();
     if (flight.mode === 'workbench') launch();
     else returnToWorkbench();
@@ -831,25 +1052,32 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'g' && flight.mode === 'workbench') captureGhost();
   else if (state.route === 'academy' && /^[1-6]$/.test(k)) {
     const step = Number(k);
-    if (isMissionUnlocked(step)) loadMission(step);
-  } else if (/^[1-5]$/.test(k)) loadPreset(`ladder-grade-stats-${k}`);
+    if (isMissionUnlocked(step)) {
+      loadMission(step);
+      if (state.screen === 'map') setScreen('studio');
+    }
+  } else if (/^[1-5]$/.test(k)) {
+    loadPreset(`ladder-grade-stats-${k}`);
+  }
 });
+
 window.addEventListener('resize', () => {
-  syncStageInset();
+  syncStageViewport();
   stage?.resize();
 });
+
 window.addEventListener('hardware:detached', (e) => {
   const d = (e as CustomEvent<{ kind: string }>).detail;
   showToast(t('ui.toast.unclipped', { name: t(`hardware.${d.kind}.label`) }));
   if (d.kind === 'paperclip') synth.clink();
-  if (state.spec) applyProgressDelta(recordEvent(progress, { spec: state.spec, detachedHardware: true }), true);
+  if (state.spec && !flight.trialSkin) applyProgressDelta(recordEvent(progress, { spec: state.spec, detachedHardware: true }), true);
 });
 window.addEventListener('hardware:attached', (e) => {
   const d = (e as CustomEvent<{ kind: string }>).detail;
   if (d.kind === 'hex_shield') synth.chime();
 });
 
-// Pointer hover -> raycast -> nudge + rim + chip + code lines + tooltip (workbench only). Click -> variant popover.
+// 3D Pointer hover & click -> highlight & scroll to owning code lines in Studio!
 const pointer = { x: 0, y: 0, dirty: false, inside: false, downX: 0, downY: 0, downT: 0 };
 if (stage) {
   const el = stage.renderer.domElement;
@@ -869,24 +1097,29 @@ if (stage) {
     pointer.downT = performance.now();
   });
   el.addEventListener('click', (e) => {
-    if (flight.mode !== 'workbench' || !state.spec) return;
-    // Ignore orbit drags: a click moves < 6 px and lasts < 400 ms.
+    const activeSpec = state.stageSpec ?? state.spec;
+    if (flight.mode !== 'workbench' || !activeSpec) return;
     if (Math.hypot(e.clientX - pointer.downX, e.clientY - pointer.downY) > 6 || performance.now() - pointer.downT > 400) return;
     if (!hovered || hoverSource !== '3d') {
       popover.close();
-      select(null);
+      selectModule(null);
       return;
     }
-    select(hovered);
     hud.showTag(null, 0, 0);
-    popover.show(hovered, state.spec, { x: e.clientX, y: e.clientY }, moduleLines(state.spec, hovered, state.facts).lines);
+    if (state.screen === 'studio') {
+      // In Code Studio: clicking Nose / Wings / Tail immediately pins & scrolls to its owning code lines!
+      selectModule(state.selectedModule === hovered ? null : hovered);
+    } else if (state.screen === 'lobby' && state.spec) {
+      selectModule(hovered);
+      popover.show(hovered, state.spec, { x: e.clientX, y: e.clientY }, moduleLines(state.spec, hovered, state.facts).lines);
+    }
   });
 }
 
 const labelText: LabelText = (m) => {
   const hit = labelCache.get(m);
   if (hit) return hit;
-  const spec = state.spec!;
+  const spec = (state.stageSpec ?? state.spec)!;
   const e = explainModule(spec, m);
   const driver = e.driver === 'grade' ? `${t('dim.grade.name')} ${spec.grade}` : `${t(`dim.${e.driver}.name`)} ${Math.round(e.driverScore)}`;
   const line = e.relatedFindings[0]?.line;
@@ -900,7 +1133,6 @@ const labelText: LabelText = (m) => {
 };
 
 setTheme(state.theme);
-setCodeHidden(false);
 syncLangPill();
 syncCourseLabels();
 if (routeInit.route === 'academy') {
@@ -911,11 +1143,10 @@ if (routeInit.route === 'academy') {
 }
 booted = true;
 syncHangarPill();
+setScreen(state.screen);
 setExplode(state.explode);
 syncAudioHud();
-hud.setFlightMode('workbench');
 
-// ?ghost=<preset>: race a preset's flight as the "before" ghost (screenshots / demo).
 const ghostParam = params.get('ghost');
 if (ghostParam) {
   const gp = getPreset(resolvePresetId(ghostParam) ?? '');
@@ -926,29 +1157,32 @@ if (ghostParam) {
 }
 if (autoLaunch) launch();
 
-// Debug / test handle (deterministic screenshot tooling reads it).
 (window as unknown as Record<string, unknown>).__cg = {
   get stats() {
     return { ...(assembler?.stats ?? {}), render: stage?.info, arcs: stage?.arcs.active };
   },
   validate: () => (state.spec ? validateGeometry(buildGlider(state.spec.appearance)) : null),
   spec: () => state.spec,
-  flight: () => ({ mode: flight.mode, t: flight.t, track: flight.track, ghost: flight.ghost?.track ?? null }),
+  flight: () => ({ mode: flight.mode, t: flight.t, track: flight.track, ghost: flight.ghost?.track ?? null, trial: !!flight.trialSkin }),
   defaults: () => defaults,
+  screen: () => state.screen,
+  setScreen,
   route: () => state.route,
   mission: () => activeMission,
   progress: () => progress,
   setRoute,
   loadMission,
+  selectModule,
   openHangar: () => hangarModal.open(),
   setCode: (code: string) => {
     inspector.setCode(code, state.language);
-    rebuild(code);
+    rebuild(code, true);
   },
   lang: () => getLang(),
   setLang: (l: Lang) => setLang(l),
   exportSvg: () => (state.spec ? buildFoldSvg({ spec: state.spec, code: inspector.code, lang: getLang(), title: state.title }) : ''),
   launch,
+  launchTrial: () => launchTrial(screens.activeSkin),
   back: returnToWorkbench,
 };
 
@@ -992,7 +1226,9 @@ function frame(now: number): void {
       let next: DnaModule | null = null;
       if (pointer.inside && !document.body.classList.contains('overlay-open')) {
         const r = stage.renderer.domElement.getBoundingClientRect();
-        next = assembler.pick(new Vector2(((pointer.x - r.left) / width) * 2 - 1, -((pointer.y - r.top) / height) * 2 + 1), stage.camera);
+        if (pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom) {
+          next = assembler.pick(new Vector2(((pointer.x - r.left) / width) * 2 - 1, -((pointer.y - r.top) / height) * 2 + 1), stage.camera);
+        }
       }
       stage.renderer.domElement.style.cursor = next ? 'pointer' : '';
       hoverModule(next, '3d', pointer.x, pointer.y);
@@ -1000,7 +1236,12 @@ function frame(now: number): void {
     assembler.tick(time, freeze ? 1 / 60 : dt);
     stage.render(time, dt, reducedMotion);
     const { width, height } = stage.viewport;
-    hud.showLabels(assembler.labels(stage.camera, width, height), assembler.exploding && flight.mode === 'workbench', currentCardInset(), width, height, labelText);
+    const showExplodeCallouts =
+      assembler.exploding &&
+      flight.mode === 'workbench' &&
+      (state.screen !== 'studio' || width >= 580);
+    const labelInset = state.screen === 'lobby' ? LOBBY_INSET : state.screen === 'showroom' ? SHOWROOM_INSET : 0;
+    hud.showLabels(assembler.labels(stage.camera, width, height), showExplodeCallouts, labelInset, width, height, labelText);
     hud.setEq(synth.getEnergy());
   }
   frames++;

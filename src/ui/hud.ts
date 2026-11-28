@@ -1,17 +1,18 @@
-// Floating HUD: telemetry pill, explode-view callout badges (with leader lines) and the hover tag.
+// Floating HUD: telemetry pill, explode-view callout badges (with leader lines), hover tag,
+// and Post-Flight Result Card supporting both Real Gameplay (`▶ 开始`) and Showroom Skin Trial (`🛸 试飞`).
 import { t } from '../i18n/index';
-import type { DnaModule, ModuleLabel } from '../scene/assembler';
 import type { MissionEvaluation } from '../missions/index';
+import type { DnaModule, ModuleLabel } from '../scene/assembler';
 import type { FlightDiagnosis, OrigamiChimeraSpec } from '../spec/index';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
-/** Localized callout text for one module (title, variant label, reason). */
 export type LabelText = (m: DnaModule) => { title: string; variant: string; reason: string };
 
 export class Hud {
   private mode = 'workbench';
+  private trialMode = false;
   private audio: { muted: boolean; timbre: string } = { muted: false, timbre: 'musicbox' };
   private lastResult: Parameters<Hud['showResult']>[0] = null;
   private readonly labelBox: HTMLElement;
@@ -44,9 +45,8 @@ export class Hud {
     el0.title = `${t(`paradigm.${spec.paradigm.primary}`)} · ${t(`module.aeroFx.${spec.appearance.aeroFx.trailStyle}.name`)}`;
   }
 
-  /** Re-applies translated dynamic labels after a language switch. */
   relabel(): void {
-    this.setFlightMode(this.mode);
+    this.setFlightMode(this.mode, this.trialMode);
     this.setAudio(this.audio.muted, this.audio.timbre);
     if (this.lastResult && !document.getElementById('result')?.hidden) this.showResult(this.lastResult);
   }
@@ -55,16 +55,19 @@ export class Hud {
     return document.querySelector(`[data-k="${k}"]`);
   }
 
-  /** Launch button label + body flight state ('workbench' | 'charging' | 'flying' | 'landed'). */
-  setFlightMode(mode: string): void {
+  /** Updates primary button (`▶ 开始` for own plane vs `🛸 试飞` for Showroom skin) + body flight state. */
+  setFlightMode(mode: string, trial = false): void {
     this.mode = mode;
+    this.trialMode = trial;
     const b = document.getElementById('launch-btn');
     if (b) {
-      b.innerHTML = mode === 'workbench' ? `${esc(t('ui.launch'))} <kbd>Space</kbd>` : `${esc(t('ui.workbench'))} <kbd>Esc</kbd>`;
+      const launchLabel = trial ? `🛸 ${esc(t('game.trial'))}` : `▶ ${esc(t('game.start'))}`;
+      const backLabel = trial ? `↩ ${esc(t('showroom.back'))}` : `↩ ${esc(t('ui.workbench'))}`;
+      b.innerHTML = mode === 'workbench' ? `${launchLabel} <kbd>Space</kbd>` : `${backLabel} <kbd>Esc</kbd>`;
       b.classList.toggle('on', mode !== 'workbench');
+      b.classList.toggle('trial', trial);
     }
     document.body.dataset.flight = mode;
-    // The post-flight result card only exists after landing.
     if (mode !== 'landed') this.showResult(null);
   }
 
@@ -76,14 +79,15 @@ export class Hud {
   setGhost(info: { grade: string; distanceM: number } | null): void {
     const badge = document.getElementById('ghost-badge');
     const btn = document.getElementById('ghost-btn');
+    const sBtn = document.getElementById('studio-ghost-btn');
     if (!badge || !btn) return;
     badge.hidden = !info;
     btn.classList.toggle('on', !!info);
+    sBtn?.classList.toggle('on', !!info);
     const el = this.field('ghost');
     if (el && info) el.textContent = `${info.grade} · ${info.distanceM.toFixed(0)} m`;
   }
 
-  /** `timbre` is the synth timbre id (`musicbox` | `synth` | `retro`). */
   setAudio(muted: boolean, timbre: string): void {
     this.audio = { muted, timbre };
     const b = document.getElementById('audio-btn');
@@ -97,7 +101,6 @@ export class Hud {
     if (el) el.textContent = t(`ui.timbre.${timbre}`);
   }
 
-  /** Drives the 4 mini EQ bars (0..1 each). */
   setEq(energy: number[]): void {
     const bars = document.querySelectorAll<HTMLElement>('#eq-btn i');
     bars.forEach((b, i) => (b.style.transform = `scaleY(${(0.18 + 0.82 * Math.min(1, energy[i] ?? 0)).toFixed(3)})`));
@@ -112,6 +115,7 @@ export class Hud {
       ghostDelta: number | null;
       diagnosis?: FlightDiagnosis;
       mission?: { step: number; titleKey: string; eval: MissionEvaluation; hasNext: boolean };
+      trialSkinNameKey?: string;
     } | null,
   ): void {
     const box = document.getElementById('result');
@@ -121,6 +125,7 @@ export class Hud {
       return;
     }
     this.lastResult = r;
+    const isTrial = !!r.trialSkinNameKey;
     const set = (k: string, v: string): void => {
       const el = box.querySelector(`[data-k="${k}"]`);
       if (el) el.textContent = v;
@@ -135,11 +140,27 @@ export class Hud {
     box.classList.toggle('better', (r.ghostDelta ?? 0) > 0);
     box.classList.toggle('crashed', r.crashed);
 
-    const nextBtn = document.getElementById('result-next') as HTMLButtonElement | null;
+    const trialNote = document.getElementById('result-trial-note');
+    const craftBtn = document.getElementById('result-craft') as HTMLButtonElement | null;
+    const backBtn = document.getElementById('result-back') as HTMLButtonElement | null;
     const replayBtn = document.getElementById('result-replay') as HTMLButtonElement | null;
+    const nextBtn = document.getElementById('result-next') as HTMLButtonElement | null;
+
+    if (trialNote) {
+      if (isTrial && r.trialSkinNameKey) {
+        trialNote.innerHTML = `✨ ${esc(t('showroom.trialNote', { name: t(r.trialSkinNameKey) }))}`;
+        trialNote.hidden = false;
+      } else {
+        trialNote.hidden = true;
+      }
+    }
+    if (craftBtn) craftBtn.hidden = !isTrial;
+    if (backBtn) backBtn.textContent = isTrial ? `↩ ${t('showroom.back')}` : t('ui.result.back');
+    if (replayBtn) replayBtn.textContent = isTrial ? `🛸 ${t('showroom.trialAgain')}` : `▶ ${t('game.startAgain')}`;
+
     const missionEl = box.querySelector<HTMLElement>('[data-k="r-mission"]');
     if (missionEl) {
-      const m = r.mission;
+      const m = isTrial ? undefined : r.mission;
       if (!m) {
         missionEl.hidden = true;
         if (nextBtn) nextBtn.hidden = true;
@@ -180,7 +201,7 @@ export class Hud {
 
     const diagEl = box.querySelector<HTMLElement>('[data-k="r-diag"]');
     if (diagEl) {
-      const d = r.diagnosis;
+      const d = isTrial ? undefined : r.diagnosis;
       if (!d) {
         diagEl.hidden = true;
       } else if (!d.crashed && d.fixes.length === 0 && d.causes.length === 0) {
@@ -219,7 +240,6 @@ export class Hud {
     box.hidden = false;
   }
 
-  /** Lays out callouts: sorted by y, pushed apart >= 22 px, kept out of the code card. */
   showLabels(labels: ModuleLabel[], visible: boolean, minX: number, width: number, height: number, text?: LabelText): void {
     this.labelBox.classList.toggle('on', visible);
     if (!visible) return;
@@ -261,7 +281,6 @@ export class Hud {
     this.svg.innerHTML = lines;
   }
 
-  /** Hover tooltip: a bold title, an optional `because` line and a hint. Kept inside the viewport. */
   showTag(title: string | null, x: number, y: number, because = '', hint = ''): void {
     if (!title) {
       this.tag.hidden = true;

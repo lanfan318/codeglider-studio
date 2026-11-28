@@ -1,12 +1,15 @@
-// Floating Code Inspector card: labeled sample selector (never mistaken for a grade switch),
-// read-only live grade seal, IDE-style syntax editor with line-number gutter & error dots,
-// live-updating Fix Guide tray, Wide Edit toggle, and 6-module DNA chip strip.
+// Dedicated Embedded Code Studio IDE (`#inspector`):
+// - Resizable left sidebar (`#ide-sash` drag splitter) with Academy objectives / Open Lab samples,
+//   interactive 6-module DNA cards, and Live Fix Diagnostics;
+// - Persistent 3D-part <-> Code-line highlighting (`pinModuleHighlight` + `#part-link-bar`) so clicking
+//   Nose / Wings / Tail highlights and scrolls to its exact owning lines while editing;
+// - 6-dimension live score strip + read-only Grade Seal + primary `▶ 开始` button.
 import { t } from '../i18n/index';
 import { MISSIONS, type MissionDef, type MissionEvaluation } from '../missions/index';
 import type { ProgressState } from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
 import { highlight } from '../scene/materials/syntax';
-import { diagnoseFlight, explainModule, type Language, type OrigamiChimeraSpec } from '../spec/index';
+import { diagnoseFlight, explainModule, type DimensionId, type Language, type OrigamiChimeraSpec } from '../spec/index';
 
 export interface PresetPill {
   id: string;
@@ -31,8 +34,10 @@ export const CHIPS: { id: DnaModule; icon: string }[] = [
   { id: 'aeroFx', icon: '✦' },
 ];
 
-const LINE_H = 19;
-const PAD_TOP = 10;
+const DIMS: readonly DimensionId[] = ['structure', 'modularity', 'naming', 'readability', 'hygiene', 'guard'];
+
+const LINE_H = 20;
+const PAD_TOP = 12;
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -40,18 +45,24 @@ const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</co
 export interface InspectorEvents {
   onPreset(id: string): void;
   onCode(code: string): void;
-  /** Chip clicked: opens the Code DNA Unlock Codex popover. */
-  onChip(m: DnaModule, rect: DOMRect): void;
-  /** Chip hovered / focused (null on leave). */
+  /** Module card clicked: pins persistent code-line highlight and selects the 3D module. */
+  onSelectModule(m: DnaModule | null): void;
+  /** Codex book button clicked on a module card or the part-link bar. */
+  onOpenCodex(m: DnaModule, rect: DOMRect): void;
+  /** Module card hovered / focused (null on leave). */
   onChipHover(m: DnaModule | null): void;
   /** Editor caret moved to a line (60 ms debounce). */
   onCursorLine(line: number): void;
   /** Wide editor toggle changed. */
   onWideToggle?(wide: boolean): void;
-  /** Quick launch requested from the Fix Guide tray once code is clean. */
+  /** Primary `▶ 开始` button clicked inside Studio. */
   onQuickLaunch?(): void;
   /** Open Lab quick import button clicked. */
   onOpenImport?(): void;
+  /** Open campaign stage map requested. */
+  onOpenMap?(): void;
+  /** Save Ghost requested from Studio header. */
+  onCaptureGhost?(): void;
   /** Academy stage button clicked. */
   onSelectMission?(step: number): void;
   /** Academy reset starter code clicked. */
@@ -62,13 +73,17 @@ export interface InspectorEvents {
 
 export class Inspector {
   private readonly labBar: HTMLElement;
+  private readonly mapBtn: HTMLButtonElement;
   private readonly academyBar: HTMLElement;
+  private readonly sidebar: HTMLElement;
+  private readonly sash: HTMLElement;
   private readonly sampleSelect: HTMLSelectElement;
-  private readonly wideBtn: HTMLButtonElement;
   private readonly seal: HTMLElement;
   private readonly title: HTMLElement;
   private readonly subtitle: HTMLElement;
+  private readonly dimStrip: HTMLElement;
   private readonly gradeNote: HTMLElement;
+  private readonly partBar: HTMLElement;
   private readonly gutter: HTMLElement;
   private readonly gutterInner: HTMLElement;
   private readonly textarea: HTMLTextAreaElement;
@@ -79,17 +94,18 @@ export class Inspector {
   private readonly chips: HTMLElement;
   private language: Language = 'python';
   private selected: DnaModule | null = null;
+  private pinnedLines: number[] = [];
+  private hoverLines: number[] = [];
   private spec: OrigamiChimeraSpec | null = null;
   private debounce = 0;
   private cursorTimer = 0;
   private lastCursor = -1;
   private lastGrade = '';
   private activePreset: string | null = null;
-  private hl: { lines: number[]; kind: 'hover' | 'flash' } = { lines: [], kind: 'hover' };
-  private flashTimer = 0;
   private fileTitle = '';
-  private fixOpen = false;
+  private fixOpen = true;
   private wide = false;
+  private sidebarWidth = 310;
   private route: 'lab' | 'academy' = 'lab';
   private activeMission: MissionDef | null = null;
   private activeMissionEval: MissionEvaluation | null = null;
@@ -102,13 +118,17 @@ export class Inspector {
   ) {
     const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
     this.labBar = q('#lab-bar');
+    this.mapBtn = q<HTMLButtonElement>('#studio-map-btn');
     this.academyBar = q('#academy-bar');
+    this.sidebar = q('#ide-sidebar');
+    this.sash = q('#ide-sash');
     this.sampleSelect = q<HTMLSelectElement>('#sample-select');
-    this.wideBtn = q<HTMLButtonElement>('#wide-toggle');
     this.seal = q('#seal');
     this.title = q('#title');
     this.subtitle = q('#subtitle');
+    this.dimStrip = q('#dim-strip');
     this.gradeNote = q('#grade-note');
+    this.partBar = q('#part-link-bar');
     this.gutter = q('#code-gutter');
     this.gutterInner = document.createElement('div');
     this.gutterInner.className = 'gutter-inner';
@@ -129,8 +149,20 @@ export class Inspector {
       if (v && v !== '__custom__') this.ev.onPreset(v);
     });
 
-    this.wideBtn.addEventListener('click', () => this.setWide(!this.wide));
     q('#lab-import-btn').addEventListener('click', () => this.ev.onOpenImport?.());
+    this.mapBtn.addEventListener('click', () => this.ev.onOpenMap?.());
+    q('#studio-start-btn').addEventListener('click', () => this.ev.onQuickLaunch?.());
+    q('#studio-ghost-btn').addEventListener('click', () => this.ev.onCaptureGhost?.());
+
+    this.bindSidebarResize();
+
+    this.partBar.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-pact]');
+      if (!b) return;
+      if (b.dataset.pact === 'clear') this.ev.onSelectModule(null);
+      else if (b.dataset.pact === 'codex' && this.selected) this.ev.onOpenCodex(this.selected, b.getBoundingClientRect());
+      else if (b.dataset.pact === 'jump' && b.dataset.ln) this.jumpTo(Number(b.dataset.ln));
+    });
 
     this.academyBar.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
@@ -140,8 +172,7 @@ export class Inspector {
       else if (b.dataset.act === 'm-hint') {
         this.hintOpen = !this.hintOpen;
         this.renderAcademyBar();
-      } else if (b.dataset.act === 'm-wide') this.setWide(!this.wide);
-      else if (b.dataset.act === 'm-unlock') this.ev.onToggleUnlockAll?.();
+      } else if (b.dataset.act === 'm-unlock') this.ev.onToggleUnlockAll?.();
     });
 
     this.gutter.addEventListener('click', (e) => {
@@ -170,13 +201,19 @@ export class Inspector {
 
     this.renderChips();
     this.chips.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest('button[data-m]') as HTMLButtonElement | null;
-      if (!b) return;
-      const m = b.dataset.m as DnaModule;
-      this.select(m);
-      this.ev.onChip(m, b.getBoundingClientRect());
+      const codexBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-codex]');
+      if (codexBtn) {
+        e.stopPropagation();
+        const m = codexBtn.dataset.codex as DnaModule;
+        this.ev.onOpenCodex(m, codexBtn.getBoundingClientRect());
+        return;
+      }
+      const card = (e.target as HTMLElement).closest<HTMLElement>('[data-m]');
+      if (!card) return;
+      const m = card.dataset.m as DnaModule;
+      this.ev.onSelectModule(this.selected === m ? null : m);
     });
-    const hoverOf = (e: Event): DnaModule | null => ((e.target as HTMLElement).closest('button[data-m]') as HTMLButtonElement | null)?.dataset.m as DnaModule | null;
+    const hoverOf = (e: Event): DnaModule | null => ((e.target as HTMLElement).closest('[data-m]') as HTMLElement | null)?.dataset.m as DnaModule | null;
     this.chips.addEventListener('pointerover', (e) => this.ev.onChipHover(hoverOf(e)));
     this.chips.addEventListener('pointerleave', () => this.ev.onChipHover(null));
     this.chips.addEventListener('focusin', (e) => this.ev.onChipHover(hoverOf(e)));
@@ -185,17 +222,42 @@ export class Inspector {
     this.textarea.addEventListener('input', () => {
       this.paint();
       window.clearTimeout(this.debounce);
-      this.debounce = window.setTimeout(() => this.ev.onCode(this.textarea.value), 150);
+      this.debounce = window.setTimeout(() => this.ev.onCode(this.textarea.value), 140);
     });
     this.textarea.addEventListener('scroll', () => this.syncScroll());
     this.textarea.addEventListener('keydown', (e) => this.handleEditorKey(e));
     for (const ev of ['keyup', 'click', 'select'] as const) this.textarea.addEventListener(ev, () => this.trackCursor());
   }
 
+  private bindSidebarResize(): void {
+    this.sidebar.style.width = `${this.sidebarWidth}px`;
+    this.sash.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const w0 = this.sidebarWidth;
+      this.sash.classList.add('dragging');
+      const onMove = (mv: PointerEvent): void => {
+        this.sidebarWidth = Math.min(Math.round(window.innerWidth * 0.48), Math.max(210, w0 + (mv.clientX - startX)));
+        this.sidebar.style.width = `${this.sidebarWidth}px`;
+      };
+      const onUp = (): void => {
+        this.sash.classList.remove('dragging');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+    this.sash.addEventListener('dblclick', () => {
+      this.sidebarWidth = 310;
+      this.sidebar.style.width = `${this.sidebarWidth}px`;
+    });
+  }
+
   // ------------------------------------------------------------------ IDE ergonomics
 
   private handleEditorKey(e: KeyboardEvent): void {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return; // Ctrl+Enter = launch (handled globally)
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return;
     const unit = this.language === 'python' ? '    ' : '  ';
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -253,12 +315,10 @@ export class Inspector {
     this.insertText(replacement);
   }
 
-  // ------------------------------------------------------------------ wide mode & fix tray
+  // ------------------------------------------------------------------ wide & fix workspace
 
   setWide(wide: boolean): void {
     this.wide = wide;
-    document.body.classList.toggle('code-wide', wide);
-    this.syncWideButton();
     this.ev.onWideToggle?.(wide);
   }
 
@@ -266,22 +326,12 @@ export class Inspector {
     return this.wide;
   }
 
-  /** Opens the live Fix Guide tray + widens the editor for comfortable post-crash code fixing. */
   openFixWorkspace(line?: number): void {
     this.fixOpen = true;
     this.renderFixTray();
-    this.setWide(true);
     if (line && Number.isFinite(line) && line > 0) this.jumpTo(line);
   }
 
-  private syncWideButton(): void {
-    this.wideBtn.classList.toggle('on', this.wide);
-    this.wideBtn.innerHTML = this.wide ? `⤡ <span>${esc(t('ui.wide.compact'))}</span>` : `⤢ <span>${esc(t('ui.wide.expand'))}</span>`;
-    this.wideBtn.title = t('ui.wide.title');
-    if (this.route === 'academy') this.renderAcademyBar();
-  }
-
-  /** Switches Inspector chrome between Open Lab (samples + import) and Flight Academy (6-stage campaign). */
   setRouteState(route: 'lab' | 'academy', mission: MissionDef | null, evalRes: MissionEvaluation | null, progress: ProgressState): void {
     if (mission?.id !== this.activeMission?.id) this.hintOpen = false;
     this.route = route;
@@ -289,6 +339,7 @@ export class Inspector {
     this.activeMissionEval = evalRes;
     this.progress = progress;
     this.labBar.hidden = route !== 'lab';
+    this.mapBtn.hidden = route !== 'academy';
     this.academyBar.hidden = route !== 'academy';
     if (route === 'academy') this.renderAcademyBar();
   }
@@ -314,14 +365,12 @@ export class Inspector {
           .join('')
       : '';
     const hintHtml = this.hintOpen ? `<div class="ac-hint">💡 ${fmtTip(t(m.hintKey))}</div>` : '';
-    const wideLabel = this.wide ? `⤡ ${esc(t('ui.wide.compact'))}` : `⤢ ${esc(t('ui.wide.expand'))}`;
     const unlockLabel = prog.teacherUnlockAll ? '🔓' : '🔒';
 
     this.academyBar.innerHTML = `
       <div class="ac-top">
         <div class="ac-steps">${stepsHtml}</div>
         <button type="button" class="ac-tool${prog.teacherUnlockAll ? ' on' : ''}" data-act="m-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">${unlockLabel}</button>
-        <button type="button" class="ac-tool${this.wide ? ' on' : ''}" data-act="m-wide" title="${esc(t('ui.wide.title'))}">${wideLabel}</button>
       </div>
       <div class="ac-brief">
         <div class="ac-brief-head">
@@ -331,7 +380,7 @@ export class Inspector {
             <button type="button" class="ac-mini" data-act="m-reset">↺ ${esc(t('mission.ui.reset'))}</button>
           </span>
         </div>
-        <p class="ac-story">${esc(t(m.storyKey))}</p>
+        <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
         <ul class="ac-checks">${checksHtml}</ul>
         ${hintHtml}
       </div>`;
@@ -354,19 +403,27 @@ export class Inspector {
   }
 
   private renderChips(): void {
-    this.chips.innerHTML = CHIPS.map((c) => `<button class="chip" data-m="${c.id}"><span class="chip-icon">${c.icon}</span><span class="chip-label">${esc(t(`module.${c.id}.name`))}</span></button>`).join('');
+    this.chips.innerHTML = CHIPS.map(
+      (c) => `<div class="chip-card" data-m="${c.id}" tabindex="0" role="button">
+        <div class="cc-top">
+          <span class="chip-icon">${c.icon}</span>
+          <b class="chip-label">${esc(t(`module.${c.id}.name`))}</b>
+          <button type="button" class="cc-book" data-codex="${c.id}" title="${esc(t('studio.openCodex'))}">📖</button>
+        </div>
+        <small class="cc-var" data-var="${c.id}">—</small>
+      </div>`,
+    ).join('');
     this.decorateChips();
     this.hoverChip(null);
-    this.select(this.selected);
+    this.syncChipSelection();
   }
 
-  /** Re-renders every translated string (language switch, no reload). */
   relabel(): void {
     this.renderSamples();
-    this.syncWideButton();
     this.renderChips();
     if (this.route === 'academy') this.renderAcademyBar();
     if (this.spec) this.setSpec(this.spec, this.fileTitle);
+    this.renderPartLinkBar();
   }
 
   setPresetActive(id: string | null): void {
@@ -411,6 +468,7 @@ export class Inspector {
   private renderGutter(lineCount?: number): void {
     const n = lineCount ?? Math.max(1, this.textarea.value.split('\n').length);
     const sevByLine = new Map<number, 'error' | 'warn' | 'info'>();
+    const pinnedSet = new Set(this.pinnedLines);
     if (this.spec) {
       for (const f of this.spec.findings) {
         const cur = sevByLine.get(f.line);
@@ -420,7 +478,8 @@ export class Inspector {
     let html = '';
     for (let i = 1; i <= n; i++) {
       const sev = sevByLine.get(i);
-      const cls = sev ? `gn sev-${sev}` : 'gn';
+      const pin = pinnedSet.has(i) ? ' pinned' : '';
+      const cls = sev ? `gn sev-${sev}${pin}` : `gn${pin}`;
       const dot = sev === 'error' || sev === 'warn' ? '<i class="g-dot"></i>' : '';
       html += `<div class="${cls}" data-ln="${i}">${dot}<span>${i}</span></div>`;
     }
@@ -445,24 +504,70 @@ export class Inspector {
     }, 60);
   }
 
-  // ------------------------------------------------------------------ line highlights
+  // ------------------------------------------------------------------ Persistent 3D Part <-> Code Line Highlights
 
   private renderMarks(): void {
-    const cls = this.hl.kind === 'flash' ? 'mark flash' : 'mark';
-    this.marks.innerHTML = this.hl.lines.map((l) => `<div class="${cls}" style="top:${PAD_TOP + (l - 1) * LINE_H}px"></div>`).join('');
+    const pinnedSet = new Set(this.pinnedLines);
+    let html = '';
+    for (const l of this.pinnedLines) {
+      html += `<div class="mark pinned" style="top:${PAD_TOP + (l - 1) * LINE_H}px"></div>`;
+    }
+    for (const l of this.hoverLines) {
+      if (pinnedSet.has(l)) continue;
+      html += `<div class="mark" style="top:${PAD_TOP + (l - 1) * LINE_H}px"></div>`;
+    }
+    this.marks.innerHTML = html;
   }
 
-  /** Highlights the given 1-based lines (empty clears). Scrolls `primary` into view when it is off-screen. */
-  highlightLines(lines: number[], primary: number | null = null): void {
-    if (this.hl.kind === 'flash' && this.flashTimer) return;
-    this.hl = { lines, kind: 'hover' };
+  /** Pins persistent line highlights in the code editor when a 3D part or module card is clicked! */
+  pinModuleHighlight(m: DnaModule | null, lines: number[], primary: number | null, scroll = true): void {
+    this.selected = m;
+    this.pinnedLines = m ? lines : [];
+    this.syncChipSelection();
     this.renderMarks();
-    if (primary !== null) this.scrollToLine(primary);
+    this.renderGutter();
+    this.renderPartLinkBar();
+    if (m && scroll && primary !== null) this.scrollToLine(primary);
+  }
+
+  /** Transient hover highlight (never erases pinned click highlights!). */
+  highlightLines(lines: number[], primary: number | null = null): void {
+    this.hoverLines = lines;
+    this.renderMarks();
+    if (!this.selected && primary !== null) this.scrollToLine(primary);
+  }
+
+  private renderPartLinkBar(): void {
+    const m = this.selected;
+    const spec = this.spec;
+    if (!m || !spec) {
+      this.partBar.hidden = true;
+      return;
+    }
+    const e = explainModule(spec, m);
+    const vName = variantLabel(m, e.variant, spec);
+    const driver = e.driver === 'grade' ? `${t('dim.grade.name')} ${spec.grade}` : `${t(`dim.${e.driver}.name`)} ${Math.round(e.driverScore)}`;
+    const lineBtns = this.pinnedLines
+      .slice(0, 8)
+      .map((ln) => `<button type="button" class="pl-ln" data-pact="jump" data-ln="${ln}">L${ln}</button>`)
+      .join('');
+    const more = this.pinnedLines.length > 8 ? `<small>+${this.pinnedLines.length - 8}</small>` : '';
+    const whyText = t(`module.${m}.why`);
+
+    this.partBar.innerHTML = `
+      <div class="pl-left">
+        <span class="pl-badge">🎯 ${esc(t(`module.${m}.name`))} · <b>${esc(vName)}</b></span>
+        <span class="pl-driver">${esc(driver)}</span>
+        ${lineBtns ? `<span class="pl-lines">${esc(t('studio.linkedLines'))}: ${lineBtns}${more}</span>` : `<span class="pl-why">${esc(whyText)}</span>`}
+        <button type="button" class="pl-btn" data-pact="codex">📖 ${esc(t('studio.openCodex'))}</button>
+        <button type="button" class="pl-btn close" data-pact="clear" title="${esc(t('ui.close'))}">✕</button>
+      </div>`;
+    this.partBar.hidden = false;
   }
 
   scrollToLine(line: number, smooth = false): void {
     const top = PAD_TOP + (line - 1) * LINE_H;
-    const view = this.textarea.clientHeight || 220;
+    const view = this.textarea.clientHeight || 260;
     const cur = this.textarea.scrollTop;
     if (top >= cur + 4 && top + LINE_H <= cur + view - 4) {
       this.syncScroll();
@@ -474,7 +579,6 @@ export class Inspector {
     this.syncScroll();
   }
 
-  /** Places the caret on a line and focuses the editor (jump to line from Codex, gutter, or Fix Guide). */
   jumpTo(line: number): void {
     const lines = this.textarea.value.split('\n');
     const clamped = Math.max(1, Math.min(line, lines.length));
@@ -484,7 +588,6 @@ export class Inspector {
     const lead = /^[\t ]*/.exec(lineText)?.[0].length ?? 0;
     this.textarea.focus({ preventScroll: true });
     this.textarea.setSelectionRange(pos + lead, pos + lineText.length);
-    // Defer one frame if layout just expanded (e.g. Wide Edit + Fix Tray), and sync immediately too.
     this.scrollToLine(clamped, false);
     this.highlightLines([clamped]);
     requestAnimationFrame(() => this.scrollToLine(clamped, false));
@@ -509,10 +612,20 @@ export class Inspector {
       this.seal.classList.add('stamp');
       this.lastGrade = g;
     }
+    this.renderDimStrip(spec);
     this.renderGutter();
     this.decorateChips();
     this.renderFixTray();
-    this.renderBecause();
+    this.renderPartLinkBar();
+    this.because.hidden = true;
+  }
+
+  private renderDimStrip(spec: OrigamiChimeraSpec): void {
+    this.dimStrip.innerHTML = DIMS.map((d) => {
+      const s = Math.round(spec.scores[d]);
+      const cls = s >= 75 ? 'hi' : s >= 60 ? 'mid' : 'low';
+      return `<span class="dim-pill ${cls}"><i>${esc(t(`dim.${d}.name`))}</i><b>${s}</b></span>`;
+    }).join('');
   }
 
   private renderFixTray(): void {
@@ -524,13 +637,9 @@ export class Inspector {
     const diag = diagnoseFlight(spec, { crashed: spec.total < 50, gatesPassed: 0 });
     const count = diag.fixes.length;
     if (count === 0) {
-      if (!this.fixOpen) {
-        this.fixTray.hidden = true;
-        return;
-      }
       this.fixTray.innerHTML = `<div class="fix-tray-head ok">
         <span>✨ ${esc(t('ui.fixTray.clean'))}</span>
-        <button type="button" class="fix-launch-btn" data-act="quick-launch">🚀 ${esc(t('ui.fixTray.flyNow'))}</button>
+        <button type="button" class="fix-launch-btn" data-act="quick-launch">▶ ${esc(t('game.start'))}</button>
       </div>`;
       this.fixTray.hidden = false;
       return;
@@ -558,32 +667,34 @@ export class Inspector {
   private decorateChips(): void {
     const spec = this.spec;
     if (!spec) return;
-    for (const b of this.chips.querySelectorAll<HTMLButtonElement>('button[data-m]')) {
-      const m = b.dataset.m as DnaModule;
+    for (const card of this.chips.querySelectorAll<HTMLElement>('[data-m]')) {
+      const m = card.dataset.m as DnaModule;
       const e = explainModule(spec, m);
       const variant = variantLabel(m, e.variant, spec);
-      b.title = t('ui.chip.title', { module: t(`module.${m}.name`), variant });
-      b.setAttribute('aria-label', b.title);
+      card.title = t('ui.chip.title', { module: t(`module.${m}.name`), variant });
+      const vEl = card.querySelector<HTMLElement>(`[data-var="${m}"]`);
+      if (vEl) vEl.textContent = variant;
     }
   }
 
-  /** Highlights a chip (from a click or a 3D click); full cause + unlock rules live in the Codex popover. */
+  private syncChipSelection(): void {
+    for (const card of this.chips.querySelectorAll<HTMLElement>('[data-m]')) {
+      card.classList.toggle('active', card.dataset.m === this.selected);
+    }
+  }
+
   select(m: DnaModule | null): void {
     this.selected = m;
-    for (const b of this.chips.querySelectorAll<HTMLButtonElement>('button[data-m]')) b.classList.toggle('active', b.dataset.m === m);
-    this.renderBecause();
+    this.syncChipSelection();
   }
 
   hoverChip(m: DnaModule | null): void {
-    for (const b of this.chips.querySelectorAll<HTMLButtonElement>('button[data-m]')) b.classList.toggle('hover', b.dataset.m === m);
-  }
-
-  private renderBecause(): void {
-    this.because.hidden = true;
+    for (const card of this.chips.querySelectorAll<HTMLElement>('[data-m]')) {
+      card.classList.toggle('hover', card.dataset.m === m);
+    }
   }
 }
 
-/** Human (translated) variant label for a module; ids stay untranslated in code but get display names here. */
 export function variantLabel(m: DnaModule, raw: string, spec: OrigamiChimeraSpec): string {
   if (m === 'hardware') return t('ui.tip.items', { count: spec.base.hardware.items.length });
   if (m === 'aeroFx') {

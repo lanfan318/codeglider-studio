@@ -1,0 +1,545 @@
+// Multi-screen game UI controllers:
+// 1. LobbyScreen (`lobby`): Game title hub with hovering current glider, Pilot Passport, `▶ 开始`, Campaign Map, Code Studio & Skin Showroom cards.
+// 2. CampaignMapScreen (`map`): Visual 6-stage Flight Academy route map with star progress & stage cards.
+// 3. ShowroomScreen (`showroom`): Dedicated Legendary Skin Showcase with `🛸 试飞` (isolated from player progression).
+// 4. WidgetController: Resizable & draggable top-right floating 3D glider companion widget inside the Code Studio, plus real-time Morph Evolution pills.
+import { t } from '../i18n/index';
+import { MISSIONS } from '../missions/index';
+import { ALL_COLLECTIBLES, progressPointsOf, rankOf, totalStarsOf, type ProgressState } from '../progression/index';
+import type { DnaModule } from '../scene/assembler';
+import { aeroFor } from '../sim/flight';
+import { SHOWROOM_SKINS, buildShowroomSpec, skinUnlockProgress, type ShowroomSkin } from '../spec/showroom';
+import type { OrigamiChimeraSpec } from '../spec/types';
+import { variantLabel } from './inspector';
+
+export type GameScreen = 'lobby' | 'map' | 'studio' | 'showroom';
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+
+const STAGE_ICONS = ['📎', '⟁', '▲', '◢◣', '🛡', '👑'] as const;
+const STAGE_GATE_KEYS = [
+  'dim.hygiene.name',
+  'dim.naming.name',
+  'dim.structure.name',
+  'dim.modularity.name',
+  'dim.guard.name',
+  'dim.grade.name',
+] as const;
+
+export interface ScreenEvents {
+  onNavigate(screen: GameScreen): void;
+  onStartCurrent(): void;
+  onOpenLab(): void;
+  onSelectMission(step: number): void;
+  onToggleUnlockAll(): void;
+  onOpenHangar(): void;
+  onSelectSkin(skin: ShowroomSkin): void;
+  onTrialFlySkin(skin: ShowroomSkin): void;
+  onGoCraftSkin(skin: ShowroomSkin): void;
+}
+
+export class GameScreens {
+  private readonly lobbyEl: HTMLElement;
+  private readonly mapEl: HTMLElement;
+  private readonly showroomEl: HTMLElement;
+  private activeSkinId: string = SHOWROOM_SKINS[0]!.id;
+  private lastSpec: OrigamiChimeraSpec | null = null;
+  private lastTitle = '';
+  private lastProgress: ProgressState | null = null;
+  private lastRoute: 'lab' | 'academy' = 'lab';
+  private lastStep = 1;
+
+  constructor(private readonly ev: ScreenEvents) {
+    this.lobbyEl = document.getElementById('lobby-screen')!;
+    this.mapEl = document.getElementById('map-screen')!;
+    this.showroomEl = document.getElementById('showroom-screen')!;
+
+    this.lobbyEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      if (!b) return;
+      const act = b.dataset.act;
+      if (act === 'start-fly') this.ev.onStartCurrent();
+      else if (act === 'go-map') this.ev.onNavigate('map');
+      else if (act === 'go-studio') this.ev.onNavigate('studio');
+      else if (act === 'go-lab') this.ev.onOpenLab();
+      else if (act === 'go-showroom') this.ev.onNavigate('showroom');
+      else if (act === 'go-hangar') this.ev.onOpenHangar();
+    });
+
+    this.mapEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (!b || b.disabled) return;
+      if (b.dataset.act === 'back-lobby') this.ev.onNavigate('lobby');
+      else if (b.dataset.act === 'toggle-unlock') this.ev.onToggleUnlockAll();
+      else if (b.dataset.act === 'open-hangar') this.ev.onOpenHangar();
+      else if (b.dataset.stage) this.ev.onSelectMission(Number(b.dataset.stage));
+    });
+
+    this.showroomEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act], [data-skin]');
+      if (!b) return;
+      if (b.dataset.skin) {
+        const skin = SHOWROOM_SKINS.find((s) => s.id === b.dataset.skin);
+        if (skin) {
+          this.activeSkinId = skin.id;
+          this.ev.onSelectSkin(skin);
+          this.renderShowroom();
+        }
+        return;
+      }
+      const cur = this.activeSkin;
+      if (b.dataset.act === 'back-lobby') this.ev.onNavigate('lobby');
+      else if (b.dataset.act === 'trial-fly') this.ev.onTrialFlySkin(cur);
+      else if (b.dataset.act === 'craft-skin') this.ev.onGoCraftSkin(cur);
+    });
+  }
+
+  get activeSkin(): ShowroomSkin {
+    return SHOWROOM_SKINS.find((s) => s.id === this.activeSkinId) ?? SHOWROOM_SKINS[0]!;
+  }
+
+  sync(spec: OrigamiChimeraSpec, title: string, progress: ProgressState, route: 'lab' | 'academy', missionStep: number): void {
+    this.lastSpec = spec;
+    this.lastTitle = title;
+    this.lastProgress = progress;
+    this.lastRoute = route;
+    this.lastStep = missionStep;
+    this.renderLobby();
+    this.renderMap();
+    this.renderShowroom();
+  }
+
+  relabel(): void {
+    if (this.lastSpec && this.lastProgress) {
+      this.renderLobby();
+      this.renderMap();
+      this.renderShowroom();
+    }
+  }
+
+  private renderLobby(): void {
+    const spec = this.lastSpec;
+    const prog = this.lastProgress;
+    if (!spec || !prog) return;
+    const rank = rankOf(prog);
+    const stars = totalStarsOf(prog);
+    const maxStars = MISSIONS.length * 3;
+    const cleared = Object.values(prog.missionStars).filter((s) => s >= 1).length;
+    const modeLabel =
+      this.lastRoute === 'academy'
+        ? `${t('mission.ui.stageTag', { n: this.lastStep })} · ${t(MISSIONS[this.lastStep - 1]?.titleKey ?? 'mission.m1.title')}`
+        : `${t('route.lab.tab')} · ${this.lastTitle}`;
+
+    const partsSummary = (['nose', 'wings', 'tail', 'paper'] as DnaModule[])
+      .map((m) => {
+        const raw =
+          m === 'nose'
+            ? spec.base.nose.variant
+            : m === 'wings'
+              ? spec.base.wings.variant
+              : m === 'tail'
+                ? spec.base.tail.variant
+                : spec.base.paper.variant;
+        return `<span>${esc(variantLabel(m, raw, spec))}</span>`;
+      })
+      .join('<i>·</i>');
+
+    this.lobbyEl.innerHTML = `
+      <div class="lobby-left">
+        <button type="button" class="lobby-passport" data-act="go-hangar">
+          <span class="lp-icon">${rank.icon}</span>
+          <div class="lp-meta">
+            <small>${esc(t('hangar.rank.label'))}</small>
+            <b>${esc(t(rank.titleKey))}</b>
+          </div>
+          <div class="lp-pills">
+            <span>🧩 ${prog.parts.length}/${ALL_COLLECTIBLES.length}</span>
+            <span>★ ${stars}/${maxStars}</span>
+          </div>
+        </button>
+
+        <div class="lobby-hero">
+          <div class="lobby-kicker">${esc(t('lobby.kicker'))}</div>
+          <h1>CodeGlider</h1>
+          <p class="lobby-tag">${esc(t('lobby.tagline'))}</p>
+        </div>
+
+        <div class="lobby-craft">
+          <div class="lc-top">
+            <div class="seal" data-grade="${spec.grade}">${spec.grade}</div>
+            <div class="lc-info">
+              <small>${esc(t('lobby.currentPlane'))}</small>
+              <b>${esc(modeLabel)}</b>
+              <div class="lc-parts">${partsSummary}</div>
+            </div>
+          </div>
+          <div class="lc-actions">
+            <button type="button" class="game-cta start" data-act="start-fly">
+              <span class="cta-main">▶ ${esc(t('game.start'))}</span>
+              <small>${esc(t('lobby.startSub'))}</small>
+            </button>
+            <button type="button" class="game-cta secondary" data-act="go-studio">
+              <span class="cta-main">🛠 ${esc(t('lobby.editPlane'))}</span>
+              <small>${esc(t('lobby.editSub'))}</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="lobby-modes">
+          <button type="button" class="mode-card" data-act="go-map">
+            <span class="mc-icon">🗺</span>
+            <div class="mc-body">
+              <b>${esc(t('lobby.card.map.title'))}</b>
+              <small>${esc(t('lobby.card.map.desc', { done: cleared, total: MISSIONS.length }))}</small>
+            </div>
+            <span class="mc-go">→</span>
+          </button>
+          <button type="button" class="mode-card" data-act="go-lab">
+            <span class="mc-icon">🔬</span>
+            <div class="mc-body">
+              <b>${esc(t('lobby.card.lab.title'))}</b>
+              <small>${esc(t('lobby.card.lab.desc'))}</small>
+            </div>
+            <span class="mc-go">→</span>
+          </button>
+          <button type="button" class="mode-card accent" data-act="go-showroom">
+            <span class="mc-icon">✨</span>
+            <div class="mc-body">
+              <b>${esc(t('lobby.card.showroom.title'))}</b>
+              <small>${esc(t('lobby.card.showroom.desc'))}</small>
+            </div>
+            <span class="mc-badge">${esc(t('game.trial'))}</span>
+          </button>
+        </div>
+      </div>
+      <div class="lobby-hint">🖱 ${esc(t('lobby.dragHint'))}</div>`;
+  }
+
+  private renderMap(): void {
+    const prog = this.lastProgress;
+    if (!prog) return;
+    const stars = totalStarsOf(prog);
+    const maxStars = MISSIONS.length * 3;
+    const pts = progressPointsOf(prog);
+    const rank = rankOf(prog);
+
+    const cards = MISSIONS.map((m, idx) => {
+      const s = prog.missionStars[m.id] ?? 0;
+      const unlocked = m.step === 1 || prog.teacherUnlockAll || (prog.missionStars[MISSIONS[m.step - 2]!.id] ?? 0) >= 1;
+      const active = this.lastRoute === 'academy' && this.lastStep === m.step;
+      const starRow = [1, 2, 3].map((k) => `<i class="${k <= s ? 'lit' : ''}">${k <= s ? '★' : '☆'}</i>`).join('');
+      const gateLabel = t(STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
+      return `<article class="map-node${unlocked ? ' unlocked' : ' locked'}${s > 0 ? ' cleared' : ''}${active ? ' current' : ''}">
+        <div class="mn-head">
+          <span class="mn-step">${esc(t('mission.ui.stageTag', { n: m.step }))}</span>
+          <span class="mn-gate">${STAGE_ICONS[idx] ?? '✦'} ${esc(gateLabel)}</span>
+          <span class="mn-stars">${unlocked ? starRow : '🔒'}</span>
+        </div>
+        <h3>${esc(t(m.titleKey))}</h3>
+        <p>${fmtTip(t(m.storyKey))}</p>
+        <div class="mn-foot">
+          <small>${fmtTip(t(m.starTargetsKey[0]))}</small>
+          <button type="button" class="mn-btn" data-stage="${m.step}"${unlocked ? '' : ' disabled'}>
+            ${unlocked ? `🛠 ${esc(t('map.enterStage'))}` : `🔒 ${esc(t('map.locked'))}`}
+          </button>
+        </div>
+      </article>`;
+    }).join('');
+
+    this.mapEl.innerHTML = `
+      <div class="map-wrap">
+        <header class="map-head">
+          <button type="button" class="pill" data-act="back-lobby">← ${esc(t('nav.lobby'))}</button>
+          <div class="map-title">
+            <h2>🗺 ${esc(t('map.title'))}</h2>
+            <small>${esc(t('map.subtitle'))}</small>
+          </div>
+          <div class="map-tools">
+            <button type="button" class="pill" data-act="open-hangar">${rank.icon} ★ ${stars}/${maxStars} · ${pts} XP</button>
+            <button type="button" class="pill${prog.teacherUnlockAll ? ' on' : ''}" data-act="toggle-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">
+              ${prog.teacherUnlockAll ? '🔓' : '🔒'} ${esc(t('map.instructor'))}
+            </button>
+          </div>
+        </header>
+        <div class="map-grid">${cards}</div>
+      </div>`;
+  }
+
+  private renderShowroom(): void {
+    const prog = this.lastProgress;
+    if (!prog) return;
+    const cur = this.activeSkin;
+    const spec = buildShowroomSpec(cur);
+    const aero = aeroFor(spec);
+    const unlock = skinUnlockProgress(spec, prog);
+
+    const tabs = SHOWROOM_SKINS.map((sk) => {
+      const sp = buildShowroomSpec(sk);
+      const u = skinUnlockProgress(sp, prog);
+      const on = sk.id === cur.id;
+      return `<button type="button" class="sr-card tier-${sk.tier}${on ? ' on' : ''}" data-skin="${sk.id}">
+        <span class="sr-tier">${esc(t(sk.tierKey))}</span>
+        <b>${esc(t(sk.nameKey))}</b>
+        <small>${u.full ? `✓ ${esc(t('showroom.owned'))}` : `✨ ${u.owned}/${u.total} ${esc(t('showroom.partsOwned'))}`}</small>
+      </button>`;
+    }).join('');
+
+    const modList = (['nose', 'wings', 'tail', 'paper', 'aeroFx'] as DnaModule[])
+      .map((m) => {
+        const raw =
+          m === 'nose'
+            ? spec.base.nose.variant
+            : m === 'wings'
+              ? spec.base.wings.variant
+              : m === 'tail'
+                ? spec.base.tail.variant
+                : m === 'paper'
+                  ? spec.base.paper.variant
+                  : spec.base.aeroFx.trailStyle;
+        return `<div class="sr-mod"><small>${esc(t(`module.${m}.name`))}</small><b>${esc(variantLabel(m, raw, spec))}</b></div>`;
+      })
+      .join('');
+
+    const gearBadges = spec.base.hardware.items
+      .map((i) => `<span class="sr-gear ${i.polarity > 0 ? 'pos' : 'neg'}">${esc(t(i.labelKey))}${i.count > 1 ? ` ×${i.count}` : ''}</span>`)
+      .join('');
+
+    this.showroomEl.innerHTML = `
+      <aside class="sr-panel">
+        <div class="sr-top">
+          <button type="button" class="pill" data-act="back-lobby">← ${esc(t('nav.lobby'))}</button>
+          <span class="sr-mode-tag">✨ ${esc(t('showroom.badge'))}</span>
+        </div>
+        <div class="sr-hero tier-${cur.tier}">
+          <div class="sr-hero-head">
+            <span class="sr-tier-pill">${esc(t(cur.tierKey))}</span>
+            <span class="sr-own">${unlock.full ? `✓ ${esc(t('showroom.owned'))}` : `🔒 ${esc(t('showroom.previewOnly'))}`}</span>
+          </div>
+          <h2>${esc(t(cur.nameKey))}</h2>
+          <p>${esc(t(cur.taglineKey))}</p>
+          <div class="sr-aero">
+            <div><small>${esc(t('showroom.stat.grade'))}</small><b>${spec.grade} (${spec.total.toFixed(0)})</b></div>
+            <div><small>${esc(t('showroom.stat.ld'))}</small><b>${aero.ld.toFixed(1)}</b></div>
+            <div><small>${esc(t('showroom.stat.scale'))}</small><b>${spec.base.aeroFx.scale}</b></div>
+          </div>
+          <div class="sr-mods">${modList}</div>
+          ${gearBadges ? `<div class="sr-gears">${gearBadges}</div>` : ''}
+          <div class="sr-recipe">
+            <small>🧬 ${esc(t('showroom.howToUnlock'))}</small>
+            <p>${fmtTip(t(cur.unlockWayKey))}</p>
+          </div>
+          <div class="sr-actions">
+            <button type="button" class="game-cta trial" data-act="trial-fly">
+              <span class="cta-main">🛸 ${esc(t('game.trial'))}</span>
+              <small>${esc(t('showroom.trialSub'))}</small>
+            </button>
+            <button type="button" class="game-cta secondary" data-act="craft-skin">
+              <span class="cta-main">🛠 ${esc(t('showroom.goCraft'))}</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+      <div class="sr-strip" role="tablist" aria-label="Legendary Skins">${tabs}</div>`;
+  }
+}
+
+// ------------------------------------------------------------------ Top-right floating 3D glider widget controller
+
+export interface WidgetEvents {
+  onResize(): void;
+  onStartFly(): void;
+  onToggleExplode(): void;
+  onOpenCodex(m: DnaModule, rect: DOMRect): void;
+}
+
+export class WidgetController {
+  private readonly shell: HTMLElement;
+  private readonly diffEl: HTMLElement;
+  private readonly partPill: HTMLElement;
+  private width = 400;
+  private height = 264;
+  private offsetX = 0;
+  private offsetY = 0;
+  private diffTimer = 0;
+  private prevSnapshot: {
+    grade: string;
+    nose: string;
+    wings: string;
+    tail: string;
+    paper: string;
+    clips: number;
+    shield: boolean;
+    crest: boolean;
+    pod: boolean;
+  } | null = null;
+
+  constructor(private readonly ev: WidgetEvents) {
+    this.shell = document.getElementById('stage-shell')!;
+    this.diffEl = document.getElementById('widget-diff')!;
+    this.partPill = document.getElementById('widget-part')!;
+    this.applyGeometry();
+    this.bindResizeAndDrag();
+
+    document.getElementById('widget-chrome')!.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-wact]');
+      if (!b) return;
+      const act = b.dataset.wact;
+      if (act === 'fly') this.ev.onStartFly();
+      else if (act === 'explode') this.ev.onToggleExplode();
+      else if (act === 'reset-size') {
+        this.width = 400;
+        this.height = 264;
+        this.offsetX = 0;
+        this.offsetY = 0;
+        this.applyGeometry();
+        this.ev.onResize();
+      } else if (act === 'codex' && b.dataset.mod) {
+        this.ev.onOpenCodex(b.dataset.mod as DnaModule, b.getBoundingClientRect());
+      }
+    });
+  }
+
+  get size(): { width: number; height: number } {
+    return { width: this.width, height: this.height };
+  }
+
+  applyGeometry(): void {
+    this.shell.style.setProperty('--wg-w', `${Math.round(this.width)}px`);
+    this.shell.style.setProperty('--wg-h', `${Math.round(this.height)}px`);
+    this.shell.style.setProperty('--wg-dx', `${Math.round(this.offsetX)}px`);
+    this.shell.style.setProperty('--wg-dy', `${Math.round(this.offsetY)}px`);
+  }
+
+  /** Shows selected 3D module badge directly inside the floating widget with a 1-click Codex trigger. */
+  setSelectedPart(m: DnaModule | null, spec: OrigamiChimeraSpec | null): void {
+    if (!m || !spec) {
+      this.partPill.hidden = true;
+      return;
+    }
+    const raw =
+      m === 'nose'
+        ? spec.base.nose.variant
+        : m === 'wings'
+          ? spec.base.wings.variant
+          : m === 'tail'
+            ? spec.base.tail.variant
+            : m === 'paper'
+              ? spec.base.paper.variant
+              : m === 'aeroFx'
+                ? spec.base.aeroFx.trailStyle
+                : 'hardware';
+    this.partPill.innerHTML = `
+      <span>🎯 <b>${esc(t(`module.${m}.name`))}</b> · ${esc(variantLabel(m, raw, spec))}</span>
+      <button type="button" class="wg-codex-btn" data-wact="codex" data-mod="${m}">📖 ${esc(t('studio.openCodex'))}</button>`;
+    this.partPill.hidden = false;
+  }
+
+  /** Resets baseline snapshot when loading a brand-new file/stage so only real user edits trigger morph callouts. */
+  resetBaseline(spec: OrigamiChimeraSpec): void {
+    this.prevSnapshot = this.snapOf(spec);
+    this.diffEl.hidden = true;
+  }
+
+  /** Compares new spec against previous edit and pops a vivid Evolution Callout right on the floating widget! */
+  notifyEdit(spec: OrigamiChimeraSpec): void {
+    const next = this.snapOf(spec);
+    const prev = this.prevSnapshot;
+    this.prevSnapshot = next;
+    if (!prev) return;
+    const changes: string[] = [];
+    if (next.nose !== prev.nose) changes.push(`▲ ${t(`module.nose.${prev.nose}.name`)} → ${t(`module.nose.${next.nose}.name`)}`);
+    if (next.wings !== prev.wings) changes.push(`◢◣ ${t(`module.wings.${prev.wings}.name`)} → ${t(`module.wings.${next.wings}.name`)}`);
+    if (next.tail !== prev.tail) changes.push(`⟁ ${t(`module.tail.${prev.tail}.name`)} → ${t(`module.tail.${next.tail}.name`)}`);
+    if (next.paper !== prev.paper) changes.push(`▤ ${t(`module.paper.${prev.paper}.name`)} → ${t(`module.paper.${next.paper}.name`)}`);
+    if (next.clips < prev.clips) changes.push(`📎 −${prev.clips - next.clips} ${t('hardware.paperclip.label')}`);
+    else if (next.clips > prev.clips) changes.push(`📎 +${next.clips - prev.clips} ${t('hardware.paperclip.label')}`);
+    if (next.shield && !prev.shield) changes.push(`🛡 +${t('hardware.hex_shield.label')}`);
+    if (next.crest && !prev.crest) changes.push(`👑 +${t('hardware.gold_crest.label')}`);
+    if (next.pod && !prev.pod) changes.push(`🚀 +${t('hardware.fuel_pod.label')}`);
+    if (next.grade !== prev.grade) changes.push(`${prev.grade} → ${next.grade}`);
+
+    if (!changes.length) return;
+    this.diffEl.innerHTML = changes.slice(0, 3).map((c) => `<span>✨ ${esc(c)}</span>`).join('');
+    this.diffEl.hidden = false;
+    window.clearTimeout(this.diffTimer);
+    this.diffTimer = window.setTimeout(() => {
+      this.diffEl.hidden = true;
+    }, 3800);
+  }
+
+  private snapOf(spec: OrigamiChimeraSpec) {
+    const hw = spec.base.hardware.items;
+    return {
+      grade: spec.grade,
+      nose: spec.base.nose.variant,
+      wings: spec.base.wings.variant,
+      tail: spec.base.tail.variant,
+      paper: spec.base.paper.variant,
+      clips: hw.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0),
+      shield: hw.some((i) => i.kind === 'hex_shield'),
+      crest: hw.some((i) => i.kind === 'gold_crest'),
+      pod: hw.some((i) => i.kind === 'fuel_pod'),
+    };
+  }
+
+  private bindResizeAndDrag(): void {
+    const startDrag = (e: PointerEvent, mode: 'left' | 'bottom' | 'corner' | 'move'): void => {
+      if (document.body.dataset.screen !== 'studio' || document.body.dataset.flight !== 'workbench') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const w0 = this.width;
+      const h0 = this.height;
+      const ox0 = this.offsetX;
+      const oy0 = this.offsetY;
+      this.shell.classList.add('resizing');
+
+      const onMove = (ev: PointerEvent): void => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const maxW = Math.max(320, window.innerWidth - 120);
+        const maxH = Math.max(220, window.innerHeight - 100);
+        if (mode === 'left' || mode === 'corner') {
+          this.width = Math.min(maxW, Math.max(250, w0 - dx));
+        }
+        if (mode === 'bottom' || mode === 'corner') {
+          this.height = Math.min(maxH, Math.max(170, h0 + dy));
+        }
+        if (mode === 'move') {
+          this.offsetX = Math.min(20, Math.max(-(window.innerWidth - this.width - 28), ox0 + dx));
+          this.offsetY = Math.min(window.innerHeight - this.height - 80, Math.max(-44, oy0 + dy));
+        }
+        this.applyGeometry();
+        this.ev.onResize();
+      };
+      const onUp = (): void => {
+        this.shell.classList.remove('resizing');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    };
+
+    for (const handle of this.shell.querySelectorAll<HTMLElement>('[data-resize]')) {
+      handle.addEventListener('pointerdown', (e) => {
+        startDrag(e, handle.dataset.resize as 'left' | 'bottom' | 'corner');
+      });
+    }
+    const bar = this.shell.querySelector<HTMLElement>('.wg-drag');
+    bar?.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      startDrag(e, 'move');
+    });
+    bar?.addEventListener('dblclick', () => {
+      this.width = 400;
+      this.height = 264;
+      this.offsetX = 0;
+      this.offsetY = 0;
+      this.applyGeometry();
+      this.ev.onResize();
+    });
+  }
+}

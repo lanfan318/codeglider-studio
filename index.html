@@ -3,86 +3,161 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="CodeGlider: your code, printed on paper and folded into a modular 3D origami glider." />
+    <meta name="description" content="CodeGlider: fold your code into a 3D origami glider, rescue broken planes across 6 stages, or trial legendary skins." />
     <title>CodeGlider Studio</title>
   </head>
-  <body data-theme="atelier">
-    <div id="stage" class="stage" aria-label="3D origami glider workbench"></div>
-    <div class="vignette" aria-hidden="true"></div>
-
-    <div class="brand">
-      <header class="wordmark">CodeGlider<span data-i18n="ui.studio">studio</span></header>
-      <div id="route-toggle" class="route-pill" role="tablist" aria-label="Experience route">
-        <button type="button" role="tab" class="route-tab on" data-route="lab" data-i18n="route.lab.tab" data-i18n-title="route.lab.tip">🔬 Open Lab</button>
-        <button type="button" role="tab" class="route-tab" data-route="academy" data-i18n="route.academy.tab" data-i18n-title="route.academy.tip">🎯 Academy</button>
+  <body data-theme="atelier" data-screen="lobby" data-flight="workbench">
+    <!-- Single WebGL stage that morphs between full-screen (Lobby / Showroom / Wind-Tunnel Flight) and Top-Right Floating Widget (Code Studio) -->
+    <div id="stage-shell" class="stage-shell">
+      <div id="stage" class="stage" aria-label="3D origami glider"></div>
+      <div id="widget-chrome" class="widget-chrome">
+        <div class="wg-bar wg-drag" data-i18n-title="widget.dragTip" title="Drag to move · Double-click to snap back">
+          <span class="wg-title">⠿ <b data-i18n="widget.title">Live 3D Glider</b></span>
+          <div class="wg-btns">
+            <button type="button" class="wg-btn" data-wact="explode" data-i18n="ui.explode" data-i18n-title="ui.explode.title">Explode (E)</button>
+            <button type="button" class="wg-btn" data-wact="reset-size" data-i18n-title="widget.resetTip" title="Reset widget size &amp; position">⊡</button>
+            <button type="button" class="wg-btn primary" data-wact="fly">▶ <span data-i18n="game.start">Start</span></button>
+          </div>
+        </div>
+        <div id="widget-part" class="wg-part" hidden></div>
+        <div id="widget-diff" class="wg-diff" hidden></div>
+        <div class="wg-hint" data-i18n="widget.clickHint">Click Nose / Wings / Tail to highlight code · Drag border to resize</div>
       </div>
-      <button id="lang-toggle" class="pill lang-pill" type="button" data-i18n-title="ui.lang.title" title="Switch language (L)"><b data-l="en">EN</b><i>/</i><b data-l="zh">中</b></button>
+      <div class="wg-resizer wg-r-left" data-resize="left" data-i18n-title="widget.resizeTip" title="Drag border to resize"></div>
+      <div class="wg-resizer wg-r-bottom" data-resize="bottom" data-i18n-title="widget.resizeTip" title="Drag border to resize"></div>
+      <div class="wg-resizer wg-r-corner" data-resize="corner" data-i18n-title="widget.resizeTip" title="Drag corner to resize"><i>↙</i></div>
     </div>
 
-    <nav class="pills" aria-label="View controls">
-      <button id="hangar-btn" class="pill hangar-pill" type="button" data-i18n-title="hangar.btn.title" title="Hangar Codex &amp; Pilot Rank"><span data-k="rank-icon">📄</span> <b data-k="parts-count">0/23</b></button>
-      <button id="theme-toggle" class="pill" type="button" data-i18n-title="ui.theme.title" title="Switch theme (B)">🎃 Atelier</button>
-      <button id="explode-toggle" class="pill" type="button" data-i18n="ui.explode" data-i18n-title="ui.explode.title" title="Exploded blueprint view (E)">Explode (E)</button>
-      <button id="code-toggle" class="pill" type="button" data-i18n-title="ui.code.title" title="Show or hide the code card">Hide Code</button>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <!-- Global Top Game Navigation Bar -->
+    <div class="brand">
+      <button id="brand-home" type="button" class="wordmark-btn" title="Back to Game Lobby">
+        <span class="wordmark">CodeGlider<span data-i18n="ui.studio">studio</span></span>
+      </button>
+      <nav id="screen-nav" class="route-pill screen-nav" aria-label="Game screens">
+        <button type="button" class="route-tab on" data-go-screen="lobby" data-i18n="nav.lobby">🏠 Lobby</button>
+        <button type="button" class="route-tab" data-go-screen="map" data-i18n="nav.map">🗺 Campaign</button>
+        <button type="button" class="route-tab" data-go-screen="studio" data-i18n="nav.studio">🛠 Code Studio</button>
+        <button type="button" class="route-tab showroom-tab" data-go-screen="showroom" data-i18n="nav.showroom">✨ Skin Trial</button>
+      </nav>
+    </div>
+
+    <nav class="pills" aria-label="Global controls">
+      <button id="hangar-btn" class="pill hangar-pill" type="button" data-i18n-title="hangar.btn.title"><span data-k="rank-icon">📄</span> <b data-k="parts-count">0/23</b></button>
+      <button id="lang-toggle" class="pill lang-pill" type="button" data-i18n-title="ui.lang.title"><b data-l="en">EN</b><i>/</i><b data-l="zh">中</b></button>
+      <button id="theme-toggle" class="pill" type="button" data-i18n-title="ui.theme.title">🎃 Atelier</button>
+      <button id="explode-toggle" class="pill lobby-only" type="button" data-i18n="ui.explode" data-i18n-title="ui.explode.title">Explode (E)</button>
       <span class="pill-sep" aria-hidden="true"></span>
-      <button id="github-btn" class="pill icon-pill" type="button" data-i18n-title="ui.github.title" data-i18n-aria="ui.github.title" title="Import from GitHub">🐙</button>
-      <button id="export-btn" class="pill icon-pill" type="button" data-i18n-title="ui.export.title" data-i18n-aria="ui.export.title" title="Export A4 fold pattern">📄</button>
-      <button id="guide-btn" class="pill icon-pill" type="button" data-i18n-title="ui.guide.title" data-i18n-aria="ui.guide.title" title="Presenter &amp; judge guide (T)">?</button>
+      <button id="github-btn" class="pill icon-pill" type="button" data-i18n-title="ui.github.title" data-i18n-aria="ui.github.title">🐙</button>
+      <button id="export-btn" class="pill icon-pill" type="button" data-i18n-title="ui.export.title" data-i18n-aria="ui.export.title">📄</button>
+      <button id="guide-btn" class="pill icon-pill" type="button" data-i18n-title="ui.guide.title" data-i18n-aria="ui.guide.title">?</button>
     </nav>
 
-    <aside id="inspector" class="card" aria-label="Code inspector">
-      <div id="lab-bar" class="card-bar">
-        <label class="sample-wrap" for="sample-select">
-          <span class="sample-tag" data-i18n="ui.samples.label">📂 Sample</span>
-          <select id="sample-select" class="sample-select"></select>
-        </label>
-        <button id="lab-import-btn" class="wide-btn import-quick" type="button" data-i18n-title="ui.github.title">🐙 <span data-i18n="route.lab.import">Import</span></button>
-        <button id="wide-toggle" class="wide-btn" type="button" data-i18n-title="ui.wide.title" title="Expand editor for comfortable coding">⤢ <span data-i18n="ui.wide.expand">Wide</span></button>
-      </div>
-      <div id="academy-bar" class="academy-box" hidden></div>
-      <div class="card-head">
-        <div id="seal" class="seal" data-grade="S">S</div>
-        <div class="meta">
-          <div id="title" class="title"></div>
-          <div id="subtitle" class="subtitle"></div>
+    <!-- Screen 1: Game Title & Hangar Lobby -->
+    <section id="lobby-screen" class="game-screen lobby-screen" aria-label="Game Lobby"></section>
+
+    <!-- Screen 2: 6-Stage Flight Academy World Map -->
+    <section id="map-screen" class="game-screen map-screen" aria-label="Campaign Map" hidden></section>
+
+    <!-- Screen 4: Dedicated Legendary Skin Showroom (🛸 Trial Fly) -->
+    <section id="showroom-screen" class="game-screen showroom-screen" aria-label="Skin Showroom" hidden></section>
+
+    <!-- Screen 3: Dedicated Embedded Code Modification Studio (with Top-Right Floating 3D Glider Widget) -->
+    <section id="inspector" class="studio-ide" aria-label="Code Modification Studio" hidden>
+      <header class="ide-head">
+        <div class="ide-head-left">
+          <div id="route-toggle" class="route-pill" role="tablist" aria-label="Studio mode">
+            <button type="button" role="tab" class="route-tab on" data-route="lab" data-i18n="route.lab.tab" data-i18n-title="route.lab.tip">🔬 Open Lab</button>
+            <button type="button" role="tab" class="route-tab" data-route="academy" data-i18n="route.academy.tab" data-i18n-title="route.academy.tip">🎯 Academy</button>
+          </div>
+          <div id="lab-bar" class="ide-tools">
+            <label class="sample-wrap" for="sample-select">
+              <span class="sample-tag" data-i18n="ui.samples.label">📂 Sample</span>
+              <select id="sample-select" class="sample-select"></select>
+            </label>
+            <button id="lab-import-btn" class="wide-btn import-quick" type="button" data-i18n-title="ui.github.title">🐙 <span data-i18n="route.lab.import">Import</span></button>
+          </div>
+          <button id="studio-map-btn" class="wide-btn" type="button" hidden>🗺 <span data-i18n="studio.stageMap">Stage Map</span></button>
+        </div>
+
+        <div class="ide-head-mid">
+          <div id="seal" class="seal seal-sm" data-grade="S">S</div>
+          <div class="meta">
+            <div class="meta-row">
+              <span id="title" class="title"></span>
+              <span id="subtitle" class="subtitle"></span>
+            </div>
+            <div id="dim-strip" class="dim-strip"></div>
+          </div>
+        </div>
+
+        <div class="ide-head-right">
+          <span class="tm-ghost ide-ghost">
+            <button id="studio-ghost-btn" class="wide-btn" type="button" data-i18n="ui.ghost" data-i18n-title="ui.ghost.title">⚡ Ghost Diff</button>
+          </span>
+          <button id="studio-start-btn" class="ide-start-btn" type="button" data-i18n-title="ui.launch.title">
+            ▶ <span data-i18n="game.start">Start</span> <kbd>Space</kbd>
+          </button>
+        </div>
+      </header>
+
+      <div id="ide-body" class="ide-body">
+        <aside id="ide-sidebar" class="ide-sidebar">
+          <div id="academy-bar" class="academy-box" hidden></div>
+          <div class="ide-sec-head">
+            <span data-i18n="studio.modulesTitle">🧬 Click 3D Part or Module → Highlight Code</span>
+          </div>
+          <div id="chips" class="chips-grid" role="toolbar" aria-label="DNA modules"></div>
+          <div id="fix-tray" class="fix-tray" hidden></div>
           <div id="grade-note" class="grade-note"></div>
-        </div>
+          <div id="because" class="because" hidden></div>
+        </aside>
+
+        <div id="ide-sash" class="ide-sash" role="separator" aria-orientation="vertical" data-i18n-title="studio.sashTip" title="Drag border to resize sidebar"></div>
+
+        <main class="ide-main">
+          <div id="part-link-bar" class="part-link-bar" hidden></div>
+          <div class="editor">
+            <div id="code-gutter" class="code-gutter" aria-hidden="true"></div>
+            <div class="code-stage">
+              <pre id="code-hl" class="code-layer" aria-hidden="true"></pre>
+              <textarea id="code" class="code-layer" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Source code"></textarea>
+            </div>
+          </div>
+        </main>
       </div>
-      <div class="editor">
-        <div id="code-gutter" class="code-gutter" aria-hidden="true"></div>
-        <div class="code-stage">
-          <pre id="code-hl" class="code-layer" aria-hidden="true"></pre>
-          <textarea id="code" class="code-layer" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Source code"></textarea>
-        </div>
-      </div>
-      <div id="fix-tray" class="fix-tray" hidden></div>
-      <div id="because" class="because" hidden></div>
-      <div id="chips" class="chips" role="toolbar" aria-label="DNA modules"></div>
-    </aside>
+      <!-- Hidden legacy hooks kept so keyboard/test bindings stay clean -->
+      <button id="wide-toggle" type="button" hidden></button>
+      <button id="code-toggle" type="button" hidden></button>
+    </section>
 
     <div id="labels" class="labels" aria-hidden="true"></div>
     <div id="hover-tag" class="hover-tag" hidden></div>
+    <div id="trial-banner" class="trial-banner" hidden></div>
 
+    <!-- Flight HUD Telemetry Dock -->
     <footer id="telemetry" class="telemetry">
-      <button id="launch-btn" class="tm-btn tm-launch" type="button" data-i18n-title="ui.launch.title" title="Launch through the 5 gates (Space or Ctrl+Enter)">🚀 Launch <kbd>Space</kbd></button>
+      <button id="launch-btn" class="tm-btn tm-launch" type="button" data-i18n-title="ui.launch.title">▶ Start <kbd>Space</kbd></button>
       <span class="tm-grade" data-k="grade">S</span>
       <span class="tm-score"><span data-k="score">0</span><small>/100</small></span>
       <span class="tm-sep"></span>
-      <span class="tm-dist" data-i18n-title="ui.tm.dist" title="Flight distance"><span data-k="dist">0</span><small> m</small></span>
-      <span class="tm-clips" data-i18n-title="ui.tm.clips" title="Paperclips (error findings)">📎 <span data-k="clips">0</span></span>
+      <span class="tm-dist" data-i18n-title="ui.tm.dist"><span data-k="dist">0</span><small> m</small></span>
+      <span class="tm-clips" data-i18n-title="ui.tm.clips">📎 <span data-k="clips">0</span></span>
       <span class="tm-sep"></span>
       <button id="explode-pill" class="tm-btn" type="button" data-i18n="ui.explode">Explode (E)</button>
       <span class="tm-ghost">
-        <button id="ghost-btn" class="tm-btn" type="button" data-i18n="ui.ghost" data-i18n-title="ui.ghost.title" title="Save this code's flight as a ghost">⚡ Ghost Diff</button>
-        <span id="ghost-badge" class="ghost-badge" hidden><span data-k="ghost"></span><button id="ghost-clear" type="button" data-i18n-title="ui.ghost.clear" data-i18n-aria="ui.ghost.clear" title="Clear ghost" aria-label="Clear ghost">✕</button></span>
+        <button id="ghost-btn" class="tm-btn" type="button" data-i18n="ui.ghost" data-i18n-title="ui.ghost.title">⚡ Ghost Diff</button>
+        <span id="ghost-badge" class="ghost-badge" hidden><span data-k="ghost"></span><button id="ghost-clear" type="button" data-i18n-title="ui.ghost.clear" data-i18n-aria="ui.ghost.clear">✕</button></span>
       </span>
       <span class="tm-audio">
-        <button id="audio-btn" class="tm-icon" type="button" data-i18n-title="ui.mute.title" title="Mute / unmute (M)" aria-label="Mute">🔊</button>
-        <button id="eq-btn" class="eq" type="button" data-i18n-title="ui.timbre.title" title="Cycle timbre: Music Box / Synth / 8-bit"><span class="eq-bars"><i></i><i></i><i></i><i></i></span><span data-k="timbre">Music Box</span></button>
+        <button id="audio-btn" class="tm-icon" type="button" data-i18n-title="ui.mute.title" aria-label="Mute">🔊</button>
+        <button id="eq-btn" class="eq" type="button" data-i18n-title="ui.timbre.title"><span class="eq-bars"><i></i><i></i><i></i><i></i></span><span data-k="timbre">Music Box</span></button>
       </span>
     </footer>
 
     <div id="result" class="result" role="status" hidden>
+      <div id="result-trial-note" class="result-trial-note" hidden></div>
       <div class="result-top">
         <div class="result-grade" data-k="r-grade">S</div>
         <div class="result-stats">
@@ -92,15 +167,16 @@
         </div>
         <div class="result-actions">
           <button id="result-next" class="tm-btn on" type="button" data-i18n="mission.ui.nextStage" hidden>⏭ Next Stage →</button>
-          <button id="result-back" class="tm-btn" type="button" data-i18n="ui.result.back">↩ Back to Workbench</button>
-          <button id="result-replay" class="tm-btn on" type="button" data-i18n="ui.result.replay">⟲ Replay</button>
+          <button id="result-craft" class="tm-btn" type="button" data-i18n="showroom.goCraft" hidden>🛠 Craft in Studio</button>
+          <button id="result-back" class="tm-btn" type="button" data-i18n="ui.result.back">↩ Back to Studio</button>
+          <button id="result-replay" class="tm-btn on" type="button" data-i18n="ui.result.replay">⟲ Fly Again</button>
         </div>
       </div>
       <div class="result-mission" data-k="r-mission" hidden></div>
       <div class="result-diag" data-k="r-diag" hidden></div>
     </div>
     <div id="unlock-banner" class="unlock-banner" role="status" hidden></div>
-    <button id="code-tab" class="code-tab" type="button" data-i18n="ui.codeTab" data-i18n-title="ui.codeTab.title" title="Back to the workbench and code (Esc)">‹ Code</button>
+    <button id="code-tab" class="code-tab" type="button" data-i18n="ui.codeTab" data-i18n-title="ui.codeTab.title">‹ Studio</button>
 
     <div id="fallback" class="fallback" hidden><span data-i18n="ui.fallback">WebGL is unavailable. The DNA engine still runs; the 3D workbench needs a WebGL2 browser.</span></div>
     <div id="toast" class="toast" role="status" hidden></div>

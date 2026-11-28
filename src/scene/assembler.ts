@@ -270,7 +270,7 @@ export class Assembler {
 
   // ------------------------------------------------------------------ update from spec
 
-  update(spec: OrigamiChimeraSpec, code: string, title: string): void {
+  update(spec: OrigamiChimeraSpec, code: string, title: string, silent = false): void {
     const t0 = performance.now();
     const prev = this.spec;
     this.spec = spec;
@@ -307,7 +307,8 @@ export class Assembler {
     });
 
     this.rebuildStitches(geo);
-    this.syncHardware(geo, prev, first);
+    if (silent) this.stage.debris.clear();
+    this.syncHardware(geo, silent ? null : prev, first || silent);
     this.fx.set(spec.appearance.aeroFx.trailStyle, this.theme, {
       wingL: v3(geo.wingTips.L),
       wingR: v3(geo.wingTips.R),

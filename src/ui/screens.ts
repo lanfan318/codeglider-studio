@@ -14,6 +14,7 @@ import {
   progressPointsOf,
   rankOf,
   sanitizePilotName,
+  skinForStageStep,
   totalStarsOf,
   type ArtifactSkinId,
   type ProgressState,
@@ -234,7 +235,7 @@ export class GameScreens {
       const unlocked = isArtifactSkinUnlocked(prog, sk.id);
       const active = cur === sk.id;
       const hiddenLocked = sk.hidden && !unlocked;
-      const label = hiddenLocked ? t('skin.overdrive.mysteryShort') : t(`skin.${sk.id === 'white_model' ? 'white' : sk.id === 'cyber_vanguard' ? 'vanguard' : sk.id === 'royal_zenith' ? 'royal' : 'overdrive'}.short`);
+      const label = hiddenLocked ? t('skin.overdrive.mysteryShort') : t(sk.shortKey);
       const icon = hiddenLocked ? '❓' : sk.icon;
       const cls = `sk-pill tier-${sk.order}${unlocked ? ' unlocked' : ' locked'}${active ? ' active' : ''}${sk.hidden ? ' hidden-tier' : ''}`;
       return `<button type="button" class="${cls}" data-equip-skin="${sk.id}" title="${esc(t(sk.unlockRuleKey))}">
@@ -420,6 +421,10 @@ export class GameScreens {
       const gateLabel = t(STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
       const curseSub = t(`story.stage${m.step}.sub`);
       const realm = STAGE_REALMS[m.step];
+      const pairedSkin = skinForStageStep(m.step);
+      const skinUnlocked = isArtifactSkinUnlocked(prog, pairedSkin.id);
+      const skinLabel = pairedSkin.hidden && !skinUnlocked ? t('skin.overdrive.mysteryShort') : t(pairedSkin.shortKey);
+      const skinIcon = pairedSkin.hidden && !skinUnlocked ? '❓' : pairedSkin.icon;
       return `<article class="map-node${unlocked ? ' unlocked' : ' locked'}${s > 0 ? ' cleared' : ''}${active ? ' current' : ''}" data-realm="${m.step}" style="--realm-a:${realm.uiAccent};--realm-b:${realm.uiAccent2}">
         <div class="mn-head">
           <span class="mn-step">${esc(t('mission.ui.stageTag', { n: m.step }))}</span>
@@ -427,7 +432,10 @@ export class GameScreens {
           <span class="mn-stars">${unlocked ? starRow : '🔒'}</span>
         </div>
         <div class="mn-realm">
-          <b>${realm.icon} ${esc(t(realm.nameKey))}</b>
+          <div class="mn-realm-top">
+            <b>${realm.icon} ${esc(t(realm.nameKey))}</b>
+            <span class="mn-skin-pair${skinUnlocked ? ' on' : ''}">${skinIcon} ${esc(skinLabel)}</span>
+          </div>
           <small>${esc(t(realm.envTagKey))}</small>
         </div>
         <h3>${esc(t(m.titleKey))}</h3>

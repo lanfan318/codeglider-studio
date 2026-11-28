@@ -428,10 +428,10 @@ body[data-theme='monument'] .sr-recipe small { color: #9c5708; }
 .sr-strip {
   pointer-events: auto;
   align-self: flex-end;
-  display: flex; gap: 7px; flex-wrap: nowrap; justify-content: flex-end; width: min(810px, calc(100vw - 445px));
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; width: min(920px, calc(100vw - 425px));
 }
 .sr-card {
-  flex: 1; min-width: 0; padding: 9px 10px; border-radius: 14px; border: 1px solid var(--line);
+  min-width: 0; padding: 8px 9px; border-radius: 13px; border: 1px solid var(--line);
   background: var(--glass); backdrop-filter: blur(14px);
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left;
   transition: transform 160ms var(--ease), border-color 160ms var(--ease);
@@ -1503,8 +1503,19 @@ body[data-theme='monument'] .hg-stage-stars { color: #d98a09; }
   background: color-mix(in srgb, var(--realm-a, var(--accent)) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--realm-a, var(--accent)) 36%, transparent);
 }
+.mn-realm-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .mn-realm b { font-size: 11.5px; color: var(--realm-b, var(--accent)); }
 body[data-theme='monument'] .mn-realm b { color: var(--realm-a, var(--accent)); }
+.mn-skin-pair {
+  font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid color-mix(in srgb, var(--realm-a, var(--accent)) 42%, transparent);
+  color: var(--ink-dim);
+}
+.mn-skin-pair.on {
+  background: color-mix(in srgb, var(--realm-a, var(--accent)) 22%, transparent);
+  color: var(--realm-b, var(--accent));
+}
+body[data-theme='monument'] .mn-skin-pair.on { color: var(--realm-a, var(--accent)); }
 .mn-realm small { font-size: 10px; color: var(--ink-dim); }
 
 .ac-step[data-realm].active {

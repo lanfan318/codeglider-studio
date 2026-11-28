@@ -513,7 +513,11 @@ export class SkinKit {
   get ownsNoseShield(): boolean {
     return (
       !this.isWreck &&
-      (this.skinMode === 'cyber_vanguard' || this.skinMode === 'royal_zenith' || this.skinMode === 'celestial_overdrive')
+      (this.skinMode === 'emerald_tempest' ||
+        this.skinMode === 'glacial_mach' ||
+        this.skinMode === 'cyber_vanguard' ||
+        this.skinMode === 'royal_zenith' ||
+        this.skinMode === 'celestial_overdrive')
     );
   }
 
@@ -533,6 +537,12 @@ export class SkinKit {
     switch (skinMode) {
       case 'white_model':
         this.buildWhiteWindLines(anchors, theme);
+        break;
+      case 'emerald_tempest':
+        this.buildEmeraldTempest(anchors, theme);
+        break;
+      case 'glacial_mach':
+        this.buildGlacialMach(anchors, theme);
         break;
       case 'cyber_vanguard':
         this.buildCyberVanguard(anchors, theme);
@@ -647,6 +657,329 @@ export class SkinKit {
     }
 
     this.group.add(root);
+  }
+
+  // ------------------------------------------------------------------ Skin 2: Emerald Tempest (翠风疾翼 · 双涵道涡扇竞速机)
+
+  private buildEmeraldTempest(anchors: FxAnchors, theme: ThemeId): void {
+    const jadeShell = this.trackMat(
+      new MeshPhysicalMaterial({
+        color: '#0f766e',
+        metalness: 0.62,
+        roughness: 0.28,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.16,
+      }),
+    );
+    const pearlAero = this.trackMat(
+      new MeshPhysicalMaterial({
+        color: '#ecfdf5',
+        metalness: 0.18,
+        roughness: 0.32,
+        clearcoat: 0.65,
+      }),
+    );
+    const darkRotor = this.trackMat(
+      new MeshStandardMaterial({
+        color: '#0b3b38',
+        metalness: 0.85,
+        roughness: 0.3,
+      }),
+    );
+    const mintGlow = this.trackMat(
+      new MeshBasicMaterial({
+        color: new Color(theme === 'monument' ? '#059669' : '#2dd4bf').multiplyScalar(theme === 'monument' ? 1.15 : 1.22),
+        toneMapped: false,
+      }),
+    );
+
+    // 1. Sleek Dorsal Aerodynamic Ram-Air Scoop & Spine Rail
+    const scoopPts: [number, number][] = [
+      [0, 0.22],
+      [0.028, 0.08],
+      [0.022, -0.34],
+      [0, -0.44],
+      [-0.022, -0.34],
+      [-0.028, 0.08],
+    ];
+    const scoop = new Mesh(this.trackGeo(makeWingBladeGeometry(scoopPts, 0.028)), jadeShell);
+    scoop.position.set(0, 0.024, -0.02);
+    this.group.add(scoop);
+
+    const spineGlow = new Mesh(this.trackGeo(new BoxGeometry(0.006, 0.006, 0.54)), mintGlow);
+    spineGlow.position.set(0, 0.04, -0.14);
+    enableBloom(spineGlow);
+    this.group.add(spineGlow);
+
+    // 2. Twin Wing-Mounted Circular Ducted-Fan Turbofan Pods WITH REAL SPINNING 6-BLADE FANS!
+    const ductGeo = this.trackGeo(new CylinderGeometry(0.046, 0.042, 0.14, 18, 1, true));
+    ductGeo.rotateX(Math.PI / 2);
+    const lipGeo = this.trackGeo(new TorusGeometry(0.046, 0.0065, 8, 28));
+    const rearRingGeo = this.trackGeo(new TorusGeometry(0.041, 0.0045, 8, 28));
+    const hubGeo = this.trackGeo(new ConeGeometry(0.014, 0.048, 10));
+    hubGeo.rotateX(Math.PI / 2);
+    const bladeGeo = this.trackGeo(new BoxGeometry(0.009, 0.036, 0.004));
+    const pylonGeo = this.trackGeo(new BoxGeometry(0.014, 0.036, 0.1));
+
+    for (const sgn of [-1, 1] as const) {
+      const px = sgn * 0.175;
+      const py = 0.036;
+      const pz = -0.24;
+
+      const pod = new Group();
+      pod.position.set(px, py, pz);
+
+      const pylon = new Mesh(pylonGeo, jadeShell);
+      pylon.position.set(0, -0.024, 0);
+      pod.add(pylon);
+
+      pod.add(new Mesh(ductGeo, pearlAero));
+
+      const frontLip = new Mesh(lipGeo, jadeShell);
+      frontLip.position.z = 0.07;
+      pod.add(frontLip);
+
+      const glowIntake = new Mesh(this.trackGeo(new TorusGeometry(0.044, 0.0032, 8, 28)), mintGlow);
+      glowIntake.position.z = 0.074;
+      enableBloom(glowIntake);
+      pod.add(glowIntake);
+
+      const rearRing = new Mesh(rearRingGeo, mintGlow);
+      rearRing.position.z = -0.07;
+      enableBloom(rearRing);
+      pod.add(rearRing);
+
+      // Spinning 6-blade turbofan rotor inside the duct!
+      const rotor = new Group();
+      rotor.position.z = 0.025;
+      rotor.add(new Mesh(hubGeo, jadeShell));
+      for (let b = 0; b < 6; b++) {
+        const holder = new Group();
+        holder.rotation.z = (b / 6) * Math.PI * 2;
+        const blade = new Mesh(bladeGeo, darkRotor);
+        blade.position.y = 0.021;
+        blade.rotation.y = 0.42;
+        holder.add(blade);
+        rotor.add(holder);
+      }
+      pod.add(rotor);
+      this.spinners.push({ obj: rotor, axis: 'z', speed: sgn * 7.5 });
+
+      this.group.add(pod);
+
+      // Twin Emerald-Mint Cyclone Jet Plumes firing cleanly from the twin ducted fans!
+      const plume = createAfterburnerPlume({
+        radius: 0.034,
+        length: 0.68,
+        coreColor: '#ecfdf5',
+        midColor: '#10b981',
+        outerColor: '#0d9488',
+        diamonds: 3,
+        theme,
+        disposables: this.disposables,
+      });
+      plume.group.position.set(px, py, pz - 0.072);
+      this.group.add(plume.group);
+      this.plumes.push(plume);
+    }
+
+    // 3. Swept Swallowtail Emerald Wingtip Fins
+    for (const [side, tip] of [
+      [-1, anchors.wingL],
+      [1, anchors.wingR],
+    ] as const) {
+      const finGrp = new Group();
+      finGrp.position.set(tip.x, tip.y, tip.z);
+      finGrp.rotation.z = side * 0.34;
+      const fPts: [number, number][] = [
+        [0, 0.08],
+        [side * 0.14, -0.03],
+        [side * 0.17, -0.14],
+        [side * 0.05, -0.09],
+        [0, -0.06],
+      ];
+      finGrp.add(new Mesh(this.trackGeo(makeWingBladeGeometry(fPts, 0.0055)), jadeShell));
+      const leStart = new Vector3(0, 0.003, 0.08);
+      const leEnd = new Vector3(side * 0.14, 0.003, -0.03);
+      const d = new Vector3().subVectors(leEnd, leStart);
+      const edge = new Mesh(this.trackGeo(new BoxGeometry(d.length(), 0.004, 0.005)), mintGlow);
+      edge.position.addVectors(leStart, leEnd).multiplyScalar(0.5);
+      edge.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), d.clone().normalize());
+      enableBloom(edge);
+      finGrp.add(edge);
+      this.group.add(finGrp);
+    }
+
+    // 4. Curved Emerald Cyclone Nose Energy Shield + 6 Twisting Jade Wind Ribbons
+    this.addNoseEnergyBarrier({
+      anchors,
+      theme,
+      radius: 0.082,
+      length: 0.23,
+      colorA: theme === 'monument' ? '#059669' : '#34d399',
+      colorB: theme === 'monument' ? '#0d9488' : '#2dd4bf',
+      hexDensity: 9,
+      streamCount: 6,
+      streamSpread: 0.14,
+      streamLength: 0.4,
+      streamTwist: 0.48,
+      collarMat: jadeShell,
+      accentMat: mintGlow,
+    });
+  }
+
+  // ------------------------------------------------------------------ Skin 3: Glacial Mach (霜刃音爆 · 极寒棱晶超音速截击机)
+
+  private buildGlacialMach(anchors: FxAnchors, theme: ThemeId): void {
+    const frostCrystal = this.trackMat(
+      new MeshPhysicalMaterial({
+        color: '#bae6fd',
+        metalness: 0.22,
+        roughness: 0.12,
+        clearcoat: 1,
+        clearcoatRoughness: 0.08,
+        transparent: true,
+        opacity: 0.86,
+        emissive: new Color('#0284c7'),
+        emissiveIntensity: 0.22,
+      }),
+    );
+    const silverChrome = this.trackMat(
+      new MeshPhysicalMaterial({
+        color: '#e2ecf5',
+        metalness: 0.94,
+        roughness: 0.18,
+        clearcoat: 0.7,
+      }),
+    );
+    const cryoGlow = this.trackMat(
+      new MeshBasicMaterial({
+        color: new Color(theme === 'monument' ? '#0284c7' : '#7dd3fc').multiplyScalar(theme === 'monument' ? 1.15 : 1.24),
+        toneMapped: false,
+      }),
+    );
+
+    // 1. Tall Faceted Translucent Ice-Crystal Dorsal Shark-Fin Spine
+    const crestPts: [number, number][] = [
+      [0, 0.24],
+      [0.014, 0.04],
+      [0.012, -0.44],
+      [0, -0.5],
+      [-0.012, -0.44],
+      [-0.014, 0.04],
+    ];
+    const crest = new Mesh(this.trackGeo(makeWingBladeGeometry(crestPts, 0.056)), frostCrystal);
+    crest.position.set(0, 0.036, -0.06);
+    this.group.add(crest);
+
+    // 2. Sculpted Swept Translucent Ice-Crystal Upper Wing Strakes & Wingtip Frost Daggers
+    for (const [side, tip] of [
+      [-1, anchors.wingL],
+      [1, anchors.wingR],
+    ] as const) {
+      // Swept crystalline over-wing frost rib
+      const strakePts: [number, number][] = [
+        [side * 0.025, 0.16],
+        [side * 0.27, -0.18],
+        [side * 0.22, -0.34],
+        [side * 0.025, -0.26],
+      ];
+      const strake = new Mesh(this.trackGeo(makeWingBladeGeometry(strakePts, 0.012)), frostCrystal);
+      strake.position.set(0, 0.022, 0);
+      strake.rotation.z = side * 0.06;
+      this.group.add(strake);
+
+      // Forward-and-aft razor ice dagger mounted on each wingtip
+      const dagPts: [number, number][] = [
+        [0, 0.17],
+        [side * 0.06, 0.02],
+        [side * 0.095, -0.16],
+        [0, -0.12],
+        [-side * 0.02, 0.01],
+      ];
+      const dag = new Mesh(this.trackGeo(makeWingBladeGeometry(dagPts, 0.008)), frostCrystal);
+      dag.position.set(tip.x, tip.y + 0.006, tip.z);
+      dag.rotation.z = side * 0.18;
+      this.group.add(dag);
+
+      const iceTrim = new Mesh(this.trackGeo(new BoxGeometry(0.005, 0.005, 0.3)), cryoGlow);
+      iceTrim.position.set(tip.x + side * 0.032, tip.y + 0.014, tip.z + 0.01);
+      enableBloom(iceTrim);
+      this.group.add(iceTrim);
+    }
+
+    // 3. Oversized Central Cryo-Mach Afterburner Nozzle with 6 Radial Crystal Exhaust Petals!
+    const bellGeo = this.trackGeo(new CylinderGeometry(0.044, 0.036, 0.12, 6));
+    bellGeo.rotateX(Math.PI / 2);
+    const mainBell = new Mesh(bellGeo, silverChrome);
+    mainBell.position.set(0, -0.012, -0.5);
+    this.group.add(mainBell);
+
+    const petalGeo = this.trackGeo(new ConeGeometry(0.016, 0.095, 4));
+    petalGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const p = new Mesh(petalGeo, frostCrystal);
+      p.position.set(Math.cos(a) * 0.044, -0.012 + Math.sin(a) * 0.044, -0.54);
+      p.rotation.z = a;
+      this.group.add(p);
+    }
+
+    const chokeRing = new Mesh(this.trackGeo(new TorusGeometry(0.038, 0.0045, 8, 24)), cryoGlow);
+    chokeRing.position.set(0, -0.012, -0.558);
+    enableBloom(chokeRing);
+    this.group.add(chokeRing);
+
+    // Intense Central Cryo-Mach White-Blue Afterburner Plume (5 crisp Mach shock diamonds!)
+    const mainPlume = createAfterburnerPlume({
+      radius: 0.04,
+      length: 0.92,
+      coreColor: '#ffffff',
+      midColor: '#38bdf8',
+      outerColor: '#1d4ed8',
+      diamonds: 5,
+      theme,
+      disposables: this.disposables,
+    });
+    mainPlume.group.position.set(0, -0.012, -0.555);
+    this.group.add(mainPlume.group);
+    this.plumes.push(mainPlume);
+
+    // 2 Pulsing Glacial Mach Shock Rings surging aft down the cryo-plume
+    for (let i = 0; i < 2; i++) {
+      const rMat = this.trackMat(
+        new MeshBasicMaterial({
+          color: new Color(theme === 'monument' ? '#0284c7' : '#bae6fd').multiplyScalar(theme === 'monument' ? 1.1 : 1.35),
+          transparent: true,
+          opacity: 0.72,
+          blending: theme === 'monument' ? NormalBlending : AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      );
+      const rMesh = new Mesh(this.trackGeo(new TorusGeometry(0.068, 0.003, 6, 6)), rMat);
+      rMesh.position.set(0, -0.012, -0.58);
+      enableBloom(rMesh);
+      this.group.add(rMesh);
+      this.warpRings.push({ mesh: rMesh, phase: i * 0.5, baseZ: -0.58 });
+    }
+
+    // 4. Curved Glacial Crystal Hex-Barrier + 6 Diamond Frost Slipstreams
+    this.addNoseEnergyBarrier({
+      anchors,
+      theme,
+      radius: 0.088,
+      length: 0.26,
+      colorA: theme === 'monument' ? '#0284c7' : '#bae6fd',
+      colorB: theme === 'monument' ? '#1d4ed8' : '#38bdf8',
+      hexDensity: 11,
+      streamCount: 6,
+      streamSpread: 0.15,
+      streamLength: 0.44,
+      streamTwist: 0.16,
+      collarMat: silverChrome,
+      accentMat: cryoGlow,
+    });
   }
 
   // ------------------------------------------------------------------ Tier 2: Cyber Vanguard (前掠鸭翼·双发离子战机)

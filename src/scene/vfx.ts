@@ -453,7 +453,48 @@ export class TrailFx {
       return;
     }
 
-    // Tier 2 Cyber Vanguard: Vivid Cobalt-Cyan & Neon-Violet Vortex Ribbons + Mach Shock Chevrons + Ion Spark Stream + Arcs!
+    // Skin 2 · Emerald Tempest: Spiraling Jade-Mint Cyclone Ribbons + Whirling Emerald Wind Vortex Sparks!
+    if (skinMode === 'emerald_tempest' && style !== 'glitch_smoke') {
+      const e1 = isLight ? '#059669' : '#34d399';
+      const e2 = isLight ? '#0d9488' : '#2dd4bf';
+      ribbon(anchors.wingL, { colorA: e1, colorB: e2, length: 2.3, width: 0.036, amp: 0.085, phase: 0.5, twist: 5.5 });
+      ribbon(anchors.wingR, { colorA: e1, colorB: e2, length: 2.3, width: 0.036, amp: 0.085, phase: 2.3, twist: 5.5 });
+      this.sparkStream(anchors, {
+        count: 42,
+        inner: isLight ? 'rgba(5,150,105,1)' : 'rgba(209,250,229,1)',
+        outer: isLight ? 'rgba(13,148,136,0)' : 'rgba(45,212,191,0)',
+        tint: isLight ? '#059669' : '#5eead4',
+        spread: 0.24,
+        length: 1.85,
+        speed: 0.65,
+        sizeBase: 0.022,
+        additive: !isLight,
+      });
+      return;
+    }
+
+    // Skin 3 · Glacial Mach: Crisp Ice-Blue Supersonic Contrails + Mach Shock Chevrons + Frost Crystal Sparks!
+    if (skinMode === 'glacial_mach' && style !== 'glitch_smoke') {
+      const i1 = isLight ? '#0284c7' : '#e0f2fe';
+      const i2 = isLight ? '#1d4ed8' : '#38bdf8';
+      ribbon(anchors.wingL, { colorA: i1, colorB: i2, length: 2.45, width: 0.03, amp: 0.04, phase: 0.2, twist: 2.2 });
+      ribbon(anchors.wingR, { colorA: i1, colorB: i2, length: 2.45, width: 0.03, amp: 0.04, phase: 1.8, twist: 2.2 });
+      this.chevrons(anchors, isLight ? '#0284c7' : '#bae6fd', !isLight);
+      this.sparkStream(anchors, {
+        count: 50,
+        inner: isLight ? 'rgba(2,132,199,1)' : 'rgba(240,249,255,1)',
+        outer: isLight ? 'rgba(56,189,248,0)' : 'rgba(56,189,248,0)',
+        tint: isLight ? '#0284c7' : '#bae6fd',
+        spread: 0.26,
+        length: 1.95,
+        speed: 0.56,
+        sizeBase: 0.024,
+        additive: !isLight,
+      });
+      return;
+    }
+
+    // Skin 4 · Cyber Vanguard: Vivid Cobalt-Cyan & Neon-Violet Vortex Ribbons + Mach Shock Chevrons + Ion Spark Stream + Arcs!
     if (skinMode === 'cyber_vanguard' && style !== 'glitch_smoke') {
       const c1 = isLight ? '#0284c7' : '#38f0ff';
       const c2 = isLight ? '#6d28d9' : '#9b6bff';

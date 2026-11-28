@@ -57,6 +57,38 @@ const WHITE_MODEL_PAL: Palette = {
   accent2: '#d5dbe4',
 };
 
+const EMERALD_TEMPEST_PAL: Palette = {
+  plain: '#064e3b',
+  kw: '#0f766e',
+  str: '#115e59',
+  com: '#3f7d72',
+  num: '#047857',
+  def: '#022c22',
+  fn: '#0d9488',
+  type: '#065f46',
+  dec: '#0f766e',
+  self: '#134e4a',
+  op: '#047857',
+  accent: '#10b981',
+  accent2: '#5eead4',
+};
+
+const GLACIAL_MACH_PAL: Palette = {
+  plain: '#0c4a6e',
+  kw: '#0369a1',
+  str: '#1d4ed8',
+  com: '#3b82f6',
+  num: '#0284c7',
+  def: '#082f49',
+  fn: '#0369a1',
+  type: '#1e40af',
+  dec: '#0284c7',
+  self: '#1e3a8a',
+  op: '#0369a1',
+  accent: '#38bdf8',
+  accent2: '#bae6fd',
+};
+
 const ROYAL_ZENITH_PAL: Palette = {
   plain: '#3d2808',
   kw: '#7c2d12',
@@ -190,19 +222,27 @@ export class InkAtlas {
     const pal =
       skinMode === 'white_model'
         ? WHITE_MODEL_PAL
-        : skinMode === 'royal_zenith'
-          ? ROYAL_ZENITH_PAL
-          : skinMode === 'celestial_overdrive'
-            ? OVERDRIVE_PAL
-            : INK[variant];
+        : skinMode === 'emerald_tempest'
+          ? EMERALD_TEMPEST_PAL
+          : skinMode === 'glacial_mach'
+            ? GLACIAL_MACH_PAL
+            : skinMode === 'royal_zenith'
+              ? ROYAL_ZENITH_PAL
+              : skinMode === 'celestial_overdrive'
+                ? OVERDRIVE_PAL
+                : INK[variant];
     const base =
       skinMode === 'white_model'
         ? '#f7f8fa'
-        : skinMode === 'royal_zenith'
-          ? '#f3dca0'
-          : skinMode === 'celestial_overdrive'
-            ? '#08051a'
-            : stockBase(variant, spec.appearance.paper.tint);
+        : skinMode === 'emerald_tempest'
+          ? '#d9faee'
+          : skinMode === 'glacial_mach'
+            ? '#dff4ff'
+            : skinMode === 'royal_zenith'
+              ? '#f3dca0'
+              : skinMode === 'celestial_overdrive'
+                ? '#08051a'
+                : stockBase(variant, spec.appearance.paper.tint);
     const rng = mulberry32((spec.appearance.paper.fiberSeed ^ 0xa71a5) >>> 0);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -280,6 +320,65 @@ export class InkAtlas {
       polyPath(ctx, o.polygon);
       ctx.strokeStyle = 'rgba(165, 175, 192, 0.42)';
       ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (skinMode === 'emerald_tempest') {
+      // Skin 2 · Emerald Tempest: Aerospace Jade & Pearl-White Canyon Racing Livery!
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, '#ecfdf5');
+      g.addColorStop(0.5, '#6ee7b7');
+      g.addColorStop(1, '#0f766e');
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Dynamic swept wind-contour racing stripes
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 6;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + 80 + i * 75);
+        ctx.bezierCurveTo((x0 + x1) * 0.4, y0 + 30 + i * 75, (x0 + x1) * 0.7, y0 + 130 + i * 75, x1, y0 + 70 + i * 75);
+        ctx.stroke();
+      }
+      polyPath(ctx, o.polygon);
+      ctx.strokeStyle = '#0d9488';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = '#99f6e4';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (skinMode === 'glacial_mach') {
+      // Skin 3 · Glacial Mach: Frosted Crystal-Ice & Silver Prism Facet Livery!
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, '#f0f9ff');
+      g.addColorStop(0.48, '#93c5fd');
+      g.addColorStop(1, '#0369a1');
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Crystalline diagonal frost facet geometry
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 10; i++) {
+        const px = x0 + ((i * 73) % Math.max(1, x1 - x0));
+        const py = y0 + ((i * 97) % Math.max(1, y1 - y0));
+        ctx.beginPath();
+        ctx.moveTo(px, py - 45);
+        ctx.lineTo(px + 34, py);
+        ctx.lineTo(px, py + 45);
+        ctx.lineTo(px - 34, py);
+        ctx.closePath();
+        ctx.stroke();
+      }
+      polyPath(ctx, o.polygon);
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 9;
+      ctx.stroke();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 3.2;
       ctx.stroke();
       ctx.restore();
       return;

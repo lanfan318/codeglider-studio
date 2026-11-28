@@ -395,7 +395,11 @@ export class Assembler {
           ? '#ffd86b'
           : this.skinMode === 'cyber_vanguard'
             ? '#38f0ff'
-            : THEMES[this.theme].accents[0];
+            : this.skinMode === 'glacial_mach'
+              ? '#7dd3fc'
+              : this.skinMode === 'emerald_tempest'
+                ? '#34d399'
+                : THEMES[this.theme].accents[0];
     const mat = createPaperMaterial(p.variant, p.tint, this.atlas.texture, this.fiber!, flat, rimCol);
     if (this.skinMode === 'white_model') {
       mat.userData.uniforms.uPaperBase.value.set('#f7f8fa');
@@ -404,6 +408,25 @@ export class Assembler {
       mat.sheen = 0;
       mat.clearcoat = 0;
       mat.emissiveIntensity = 0;
+    } else if (this.skinMode === 'emerald_tempest') {
+      mat.userData.uniforms.uPaperBase.value.set('#6ee7b7');
+      mat.roughness = 0.62;
+      mat.metalness = 0.14;
+      mat.sheen = 0.55;
+      mat.sheenColor.set('#a7f3d0');
+      mat.clearcoat = 0.36;
+      mat.emissive.set('#10b981');
+      mat.emissiveIntensity = 0.1;
+    } else if (this.skinMode === 'glacial_mach') {
+      mat.userData.uniforms.uPaperBase.value.set('#bae6fd');
+      mat.roughness = 0.34;
+      mat.metalness = 0.24;
+      mat.sheen = 0.45;
+      mat.sheenColor.set('#e0f2fe');
+      mat.clearcoat = 0.85;
+      mat.clearcoatRoughness = 0.12;
+      mat.emissive.set('#0284c7');
+      mat.emissiveIntensity = 0.18;
     } else if (this.skinMode === 'cyber_vanguard') {
       mat.userData.uniforms.uPaperBase.value.set('#0a2a5e');
       mat.roughness = 0.68;
@@ -447,14 +470,24 @@ export class Assembler {
     if (this.skinMode === 'cyber_vanguard' && part.material === 'goldFoil') {
       return new MeshStandardMaterial({ color: '#1b3560', metalness: 0.85, roughness: 0.26, side: DoubleSide });
     }
+    if (this.skinMode === 'glacial_mach' && part.material === 'goldFoil') {
+      return new MeshStandardMaterial({ color: '#dbeafe', metalness: 0.94, roughness: 0.16, side: DoubleSide });
+    }
+    if (this.skinMode === 'emerald_tempest' && part.material === 'goldFoil') {
+      return new MeshStandardMaterial({ color: '#0f766e', metalness: 0.78, roughness: 0.26, side: DoubleSide });
+    }
     const base =
       this.skinMode === 'white_model'
         ? '#f5f6f8'
-        : this.skinMode === 'royal_zenith'
-          ? '#e8c064'
-          : this.skinMode === 'celestial_overdrive'
-            ? '#0c0724'
-            : stockBase(this.spec!.appearance.paper.variant, this.spec!.appearance.paper.tint);
+        : this.skinMode === 'emerald_tempest'
+          ? '#6ee7b7'
+          : this.skinMode === 'glacial_mach'
+            ? '#bae6fd'
+            : this.skinMode === 'royal_zenith'
+              ? '#e8c064'
+              : this.skinMode === 'celestial_overdrive'
+                ? '#0c0724'
+                : stockBase(this.spec!.appearance.paper.variant, this.spec!.appearance.paper.tint);
     return partMaterial(part.material, base, this.fiber!);
   }
 
@@ -565,6 +598,10 @@ export class Assembler {
     const inst = new InstancedMesh(box, this.stitchMat, count);
     if (this.skinMode === 'white_model') {
       this.stitchMat.color.set('#cfd6e2');
+    } else if (this.skinMode === 'emerald_tempest') {
+      this.stitchMat.color.set('#34d399').multiplyScalar(1.65);
+    } else if (this.skinMode === 'glacial_mach') {
+      this.stitchMat.color.set('#7dd3fc').multiplyScalar(1.75);
     } else if (this.skinMode === 'cyber_vanguard') {
       this.stitchMat.color.set('#38f0ff').multiplyScalar(1.85);
     } else if (this.skinMode === 'royal_zenith') {

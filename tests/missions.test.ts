@@ -214,40 +214,53 @@ describe('Hangar progression, assist quota & dual-route defaults', () => {
     expect(artifactRecoveryPct(st)).toBe(100);
   });
 
-  it('progressively unlocks the 3 main restoration skins + 1 stronger hidden skin without mutating base physics', () => {
-    expect(ARTIFACT_SKINS.map((s) => [s.id, s.hidden])).toEqual([
-      ['white_model', false],
-      ['cyber_vanguard', false],
-      ['royal_zenith', false],
-      ['celestial_overdrive', true],
+  it('aligns 6 Artifact Skins 1:1 with the 6 Academy Stages and unlocks them progressively without mutating base physics', () => {
+    expect(ARTIFACT_SKINS).toHaveLength(MISSIONS.length);
+    expect(ARTIFACT_SKINS.map((s) => [s.stageStep, s.id, s.hidden])).toEqual([
+      [1, 'white_model', false],
+      [2, 'emerald_tempest', false],
+      [3, 'glacial_mach', false],
+      [4, 'cyber_vanguard', false],
+      [5, 'royal_zenith', false],
+      [6, 'celestial_overdrive', true],
     ]);
     const st = emptyProgress();
     expect(highestUnlockedSkin(st)).toBe('white_model');
     expect(isArtifactSkinUnlocked(st, 'celestial_overdrive')).toBe(false);
 
-    // Unlock Tier 2 (`cyber_vanguard`) after clearing 2 stages
+    // Clear Stage 1 -> awakens Skin 2 (`emerald_tempest`)
     st.missionStars['m1-iron-anchors'] = 2;
+    expect(highestUnlockedSkin(st)).toBe('emerald_tempest');
+
+    // Clear Stage 2 -> awakens Skin 3 (`glacial_mach`)
     st.missionStars['m2-tail-rudder'] = 2;
+    expect(highestUnlockedSkin(st)).toBe('glacial_mach');
+
+    // Clear Stage 3 -> awakens Skin 4 (`cyber_vanguard`)
+    st.missionStars['m3-needle-nose'] = 2;
     expect(highestUnlockedSkin(st)).toBe('cyber_vanguard');
 
-    // Unlock Tier 3 (`royal_zenith`) after clearing 5 stages
-    st.missionStars['m3-needle-nose'] = 2;
+    // Clear Stage 4 -> reclaims Skin 5 (`royal_zenith`, Past-Life Pro-Max-Ultra)
     st.missionStars['m4-spread-wings'] = 2;
-    st.missionStars['m5-hex-shield'] = 2;
     expect(highestUnlockedSkin(st)).toBe('royal_zenith');
     expect(isArtifactSkinUnlocked(st, 'celestial_overdrive')).toBe(false);
 
-    // Unlock Hidden Tier 4 (`celestial_overdrive`) upon clearing Stage 6 with 3★
+    // Clear Stage 5 & 3★ Stage 6 -> awakens Hidden Skin 6 (`celestial_overdrive`)
+    st.missionStars['m5-hex-shield'] = 2;
     st.missionStars['m6-royal-master'] = 3;
     expect(highestUnlockedSkin(st)).toBe('celestial_overdrive');
     expect(activeSkinOf(st)).toBe('celestial_overdrive');
 
-    // Applying any skin changes `appearance` only, never `base` scores or flight distance!
+    // Applying any of the 6 skins changes `appearance` only, never `base` scores or flight distance!
     const baseSpec = buildSpec(MISSIONS[0]!.starterCode, { language: 'python' });
+    const baseDist = simulateFlight(baseSpec).distanceM;
+    for (const sk of ARTIFACT_SKINS) {
+      const dressed = applySkinAppearance(baseSpec, sk.id);
+      expect(dressed.total, sk.id).toBe(baseSpec.total);
+      expect(dressed.base, sk.id).toEqual(baseSpec.base);
+      expect(simulateFlight(dressed).distanceM, sk.id).toBe(baseDist);
+    }
     const overSpec = applySkinAppearance(baseSpec, 'celestial_overdrive');
-    expect(overSpec.total).toBe(baseSpec.total);
-    expect(overSpec.base).toEqual(baseSpec.base);
-    expect(simulateFlight(overSpec).distanceM).toBe(simulateFlight(baseSpec).distanceM);
     expect(overSpec.appearance.paper.variant).toBe('obsidian_copper');
   });
 });

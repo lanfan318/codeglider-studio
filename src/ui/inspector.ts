@@ -559,15 +559,7 @@ export class Inspector {
       const unlocked = isArtifactSkinUnlocked(prog, sk.id);
       const active = cur === sk.id;
       const hiddenLocked = sk.hidden && !unlocked;
-      const shortKey =
-        sk.id === 'white_model'
-          ? 'skin.white.short'
-          : sk.id === 'cyber_vanguard'
-            ? 'skin.vanguard.short'
-            : sk.id === 'royal_zenith'
-              ? 'skin.royal.short'
-              : 'skin.overdrive.short';
-      const label = hiddenLocked ? t('skin.overdrive.mysteryShort') : t(shortKey);
+      const label = hiddenLocked ? t('skin.overdrive.mysteryShort') : t(sk.shortKey);
       const icon = hiddenLocked ? '❓' : sk.icon;
       return `<button type="button" class="sk-pill compact tier-${sk.order}${unlocked ? ' unlocked' : ' locked'}${active ? ' active' : ''}${sk.hidden ? ' hidden-tier' : ''}" data-equip-skin="${sk.id}" title="${esc(t(sk.unlockRuleKey))}">
         <span class="sk-num">${sk.order}</span>
@@ -577,7 +569,7 @@ export class Inspector {
     this.skinStripBar.innerHTML = `
       <div class="ssb-head">
         <span>🎨 ${esc(t('skin.strip.title'))}</span>
-        <small>${unlockedCount}/4</small>
+        <small>${unlockedCount}/${ARTIFACT_SKINS.length}</small>
       </div>
       <div class="ssb-grid">${pills}</div>`;
     this.skinStripBar.hidden = false;

@@ -1,6 +1,6 @@
 // Pure-TS Artifact Skin Showroom catalogue:
-// Features the 3 progressive Restoration Skins + 1 Secret Transcendent Overdrive Skin (stronger than the
-// past-life peak!), plus the F-grade crash anti-example. Every skin is backed by authentic code through buildSpec().
+// Features all 6 Stage-Aligned Artifact Evolution Skins (1:1 parity with the 6 Academy Stages!),
+// plus the F-grade crash anti-example (`chaos-wreck`) retained for test & anti-pattern verification.
 import { getPreset } from '../presets/index';
 import { applySkinAppearance, isArtifactSkinUnlocked, partsOnSpec, type ArtifactSkinId, type ProgressState } from '../progression/index';
 import { buildSpec } from './index';
@@ -9,7 +9,7 @@ import type { Language, OrigamiChimeraSpec } from './types';
 export interface ShowroomSkin {
   id: string;
   displayOrder: number;
-  tier: 'mythic_hidden' | 'legend' | 'epic' | 'starter' | 'hazard';
+  tier: 'mythic_hidden' | 'legend' | 'epic' | 'rare' | 'uncommon' | 'starter' | 'hazard';
   skinMode: ArtifactSkinId | null;
   hidden?: boolean;
   nameKey: string;
@@ -34,7 +34,54 @@ def check_launch(speed, wind):
     return False
 `;
 
-const CELESTIAL_OVERDRIVE_CODE = `"""Hidden Tier 4: Celestial Astral Overdrive (Transcending Past-Life Pro-Max-Ultra)."""
+const EMERALD_TEMPEST_CODE = `"""Skin 2 · Emerald Tempest: Canyon Twin-Fan Wind Stabilizer."""
+MAX_GUST = 42.0
+RUDDER_GAIN = 0.35
+BASE_RPM = 1200.0
+RPM_PER_MPS = 180.0
+TRIM_RPM_GAIN = 25.0
+
+
+def stabilize_yaw(crosswind: float, rudder_gain: float) -> float:
+    """Compute counter-rudder torque to neutralize canyon shear."""
+    clamped = max(-MAX_GUST, min(MAX_GUST, crosswind))
+    return round(-clamped * rudder_gain, 3)
+
+
+def compute_fan_rpm(airspeed: float, gust: float) -> list[float]:
+    """Balance left and right ducted turbofans against lateral wind."""
+    trim = stabilize_yaw(gust, RUDDER_GAIN)
+    base = max(BASE_RPM, airspeed * RPM_PER_MPS)
+    return [round(base - trim * TRIM_RPM_GAIN, 1), round(base + trim * TRIM_RPM_GAIN, 1)]
+`;
+
+const GLACIAL_MACH_CODE = `"""Skin 3 · Glacial Mach: Guard-Clause Supersonic Ice Interceptor."""
+MACH_ONE_MPS = 340.3
+MIN_SOUND_MPS = 280.0
+TEMP_SOUND_SLOPE = 0.6
+MIN_ALTITUDE_M = 80.0
+MAX_FROST_TEMP_C = 15.0
+TARGET_MACH = 1.15
+
+
+def mach_number(speed_mps: float, temp_c: float) -> float:
+    """Compute local Mach ratio corrected for sub-zero glacier air."""
+    if speed_mps <= 0.0:
+        return 0.0
+    sound_speed = max(MIN_SOUND_MPS, MACH_ONE_MPS + temp_c * TEMP_SOUND_SLOPE)
+    return round(speed_mps / sound_speed, 3)
+
+
+def can_break_barrier(speed_mps: float, altitude_m: float, temp_c: float) -> bool:
+    """Guard-clause safety check for supersonic cryo-tunnel entry."""
+    if altitude_m < MIN_ALTITUDE_M:
+        return False
+    if temp_c > MAX_FROST_TEMP_C:
+        return False
+    return mach_number(speed_mps, temp_c) >= TARGET_MACH
+`;
+
+const CELESTIAL_OVERDRIVE_CODE = `"""Skin 6 (Hidden) · Celestial Overdrive: Transcending Past-Life Pro-Max-Ultra."""
 from dataclasses import dataclass
 import logging
 
@@ -44,7 +91,7 @@ MAX_ASTRAL_MACH = 9.6
 
 @dataclass(frozen=True)
 class AstralTelemetry:
-    """Immutable flight state for the transcendent fourth-form artifact."""
+    """Immutable flight state for the transcendent sixth-form artifact."""
 
     pilot: str
     altitude_km: float
@@ -74,7 +121,7 @@ def parse_astral_stream(frames: list[str]) -> list[AstralTelemetry]:
 
 
 def verify_overdrive_core() -> None:
-    """Self-test suite igniting the twin astral fuel pods."""
+    """Self-test suite igniting the astral propulsion array."""
     sample = parse_astral_stream(["12.5:2.0", "bad", "20.0:3.5"])
     assert len(sample) == 2
     assert sample[0].stabilized_lift() == 25.0
@@ -85,11 +132,12 @@ if __name__ == "__main__":
     verify_overdrive_core()
 `;
 
-// Note: `SHOWROOM_SKINS[0]` remains Grade S (`royal-crown`) for test compatibility, while UI sorts by `displayOrder` (1 -> 2 -> 3 -> 4 Hidden -> 5).
+// Note: `SHOWROOM_SKINS[0]` remains Grade S (`royal-crown`) for test & prologue compatibility,
+// while UI sorts the 6 aligned evolution skins by `displayOrder` (1 -> 2 -> 3 -> 4 -> 5 -> 6).
 export const SHOWROOM_SKINS: readonly ShowroomSkin[] = [
   {
     id: 'royal-crown',
-    displayOrder: 3,
+    displayOrder: 5,
     tier: 'legend',
     skinMode: 'royal_zenith',
     nameKey: 'skin.royal.name',
@@ -112,8 +160,32 @@ export const SHOWROOM_SKINS: readonly ShowroomSkin[] = [
     code: WHITE_MODEL_STARTER_CODE,
   },
   {
-    id: 'vortex-phantom',
+    id: 'emerald-tempest',
     displayOrder: 2,
+    tier: 'uncommon',
+    skinMode: 'emerald_tempest',
+    nameKey: 'skin.emerald.name',
+    tierKey: 'skin.emerald.tier',
+    taglineKey: 'skin.emerald.desc',
+    unlockWayKey: 'skin.emerald.unlock',
+    language: 'python',
+    code: EMERALD_TEMPEST_CODE,
+  },
+  {
+    id: 'glacial-mach',
+    displayOrder: 3,
+    tier: 'rare',
+    skinMode: 'glacial_mach',
+    nameKey: 'skin.glacial.name',
+    tierKey: 'skin.glacial.tier',
+    taglineKey: 'skin.glacial.desc',
+    unlockWayKey: 'skin.glacial.unlock',
+    language: 'python',
+    code: GLACIAL_MACH_CODE,
+  },
+  {
+    id: 'vortex-phantom',
+    displayOrder: 4,
     tier: 'epic',
     skinMode: 'cyber_vanguard',
     nameKey: 'skin.vanguard.name',
@@ -125,7 +197,7 @@ export const SHOWROOM_SKINS: readonly ShowroomSkin[] = [
   },
   {
     id: 'celestial-overdrive',
-    displayOrder: 4,
+    displayOrder: 6,
     tier: 'mythic_hidden',
     skinMode: 'celestial_overdrive',
     hidden: true,
@@ -138,7 +210,7 @@ export const SHOWROOM_SKINS: readonly ShowroomSkin[] = [
   },
   {
     id: 'chaos-wreck',
-    displayOrder: 5,
+    displayOrder: 7,
     tier: 'hazard',
     skinMode: null,
     nameKey: 'showroom.skin.chaos.name',
@@ -150,8 +222,9 @@ export const SHOWROOM_SKINS: readonly ShowroomSkin[] = [
   },
 ];
 
+/** Returns the 6 stage-aligned evolution skins in strict 1 -> 6 progression order for the Showroom UI strip. */
 export function orderedShowroomSkins(): ShowroomSkin[] {
-  return [...SHOWROOM_SKINS].sort((a, b) => a.displayOrder - b.displayOrder);
+  return SHOWROOM_SKINS.filter((s) => s.skinMode !== null).sort((a, b) => a.displayOrder - b.displayOrder);
 }
 
 export function getShowroomSkin(id: string): ShowroomSkin {

@@ -28,6 +28,7 @@ import {
   NormalBlending,
 } from 'three';
 import { mulberry32 } from '../analysis/hash';
+import type { ArtifactSkinId } from '../progression/skins';
 import type { TrailStyle } from '../spec/types';
 import type { ThemeId } from './themes';
 
@@ -177,7 +178,7 @@ class Ribbon {
 
   constructor(
     readonly anchor: Vector3,
-    readonly opts: { length: number; width: number; amp: number; phase: number; twist: number; colorA: string; colorB: string },
+    readonly opts: { length: number; width: number; amp: number; phase: number; twist: number; colorA: string; colorB: string; lightBg?: boolean },
   ) {
     const n = (RIBBON_SEG + 1) * 2;
     this.pos = new Float32Array(n * 3);
@@ -194,36 +195,41 @@ class Ribbon {
     geo.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
     geo.setAttribute('uv', new BufferAttribute(uv, 2));
     geo.setIndex(idx);
+    const isLight = Boolean(opts.lightBg);
     this.material = new ShaderMaterial({
       uniforms: {
         uA: { value: new Color(opts.colorA) },
         uB: { value: new Color(opts.colorB) },
         uStaff: { value: 0 },
+        uLightBg: { value: isLight ? 1 : 0 },
         uTime: { value: 0 },
         uOpacity: { value: 1 },
       },
       vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uA; uniform vec3 uB; uniform float uStaff; uniform float uTime; uniform float uOpacity;
+        uniform vec3 uA; uniform vec3 uB; uniform float uStaff; uniform float uLightBg; uniform float uTime; uniform float uOpacity;
         varying vec2 vUv;
         void main(){
           float u = vUv.x; float v = vUv.y;
-          float along = pow(1.0 - u, 1.4) * smoothstep(0.0, 0.04, u);
-          float edge = smoothstep(0.0, 0.35, v) * smoothstep(1.0, 0.65, v);
-          float silk = 0.65 + 0.35 * sin(u * 40.0 - uTime * 6.0 + v * 3.0);
+          float along = pow(max(0.0, 1.0 - u), 1.25) * smoothstep(0.0, 0.035, u);
+          float edge = smoothstep(0.0, 0.3, v) * smoothstep(1.0, 0.7, v);
+          float core = exp(-pow((v - 0.5) * 4.8, 2.0));
+          float silk = 0.72 + 0.28 * sin(u * 38.0 - uTime * 8.5 + v * 3.0);
           float lines = smoothstep(0.42, 0.5, abs(fract(v * 5.0) - 0.5));
-          float body = mix(edge * silk, 0.12 * edge + 0.95 * lines, uStaff);
-          vec3 col = mix(uA, uB, u) * (0.85 + 0.5 * uStaff);
-          gl_FragColor = vec4(col, along * body * uOpacity * 0.42);
+          float body = mix(edge * silk + core * 0.35, 0.16 * edge + 0.95 * lines, uStaff);
+          vec3 col = mix(uA, uB, u);
+          col = mix(col, vec3(1.0), core * mix(0.16, 0.18, uLightBg));
+          float alpha = along * body * uOpacity * mix(0.56, 0.8, uLightBg);
+          gl_FragColor = vec4(col * mix(0.92, 1.02, uLightBg), clamp(alpha, 0.0, 0.88));
         }`,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending: isLight ? NormalBlending : AdditiveBlending,
       side: DoubleSide,
+      toneMapped: false,
     });
     this.mesh = new Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
-    glow(this.mesh);
   }
 
   update(t: number): void {
@@ -354,8 +360,9 @@ export class TrailFx {
   private ribbons: Ribbon[] = [];
   private updaters: ((t: number) => void)[] = [];
   private style: TrailStyle | null = null;
-  private overdrive = false;
+  private skinMode: ArtifactSkinId | null = null;
   private theme: ThemeId = 'atelier';
+  private extraCount = 0;
   private disposables: { dispose(): void }[] = [];
   private lastArc = -1;
 
@@ -363,8 +370,14 @@ export class TrailFx {
     this.group.name = 'trail-fx';
   }
 
-  set(style: TrailStyle, theme: ThemeId, next: FxAnchors, overdrive = false): void {
-    if (style === this.style && overdrive === this.overdrive && theme === this.theme && this.group.children.length) {
+  set(style: TrailStyle, theme: ThemeId, next: FxAnchors, skinMode: ArtifactSkinId | null = null, extraTips: Vector3[] = []): void {
+    if (
+      style === this.style &&
+      skinMode === this.skinMode &&
+      theme === this.theme &&
+      extraTips.length === this.extraCount &&
+      this.group.children.length
+    ) {
       this.retarget(next);
       return;
     }
@@ -373,55 +386,117 @@ export class TrailFx {
     const anchors: FxAnchors = { wingL: next.wingL.clone(), wingR: next.wingR.clone(), tail: next.tail.clone(), nose: next.nose.clone() };
     this.anchors = anchors;
     this.style = style;
-    this.overdrive = overdrive;
+    this.skinMode = skinMode;
     this.theme = theme;
-    const staff = theme === 'monument' && !overdrive;
-    const jade = '#1fb58f';
+    this.extraCount = extraTips.length;
+    if (skinMode === 'white_model') return;
+
+    const isLight = theme === 'monument';
     const ribbon = (anchor: Vector3, o: Partial<Ribbon['opts']> & { colorA: string; colorB: string }): void => {
-      const r = new Ribbon(anchor, { length: 2.2, width: 0.03, amp: 0.1, phase: 0, twist: 2.4, ...o });
-      r.material.uniforms.uStaff!.value = staff ? 1 : 0;
-      if (staff) {
-        r.material.uniforms.uA!.value.set(jade);
-        r.material.uniforms.uB!.value.set('#9be8cf');
-      }
+      const r = new Ribbon(anchor, { length: 2.35, width: 0.036, amp: 0.09, phase: 0, twist: 2.6, lightBg: isLight, ...o });
       this.ribbons.push(r);
       this.group.add(r.mesh);
       this.disposables.push(r.mesh.geometry, r.material);
     };
-    if (overdrive) {
-      // Hidden Tier 4 Transcendent Overdrive: Quadruple Prismatic Aurora Ribbons + Celestial Halo + Notes + Chevrons + Live Astral Arcs!
-      ribbon(anchors.wingL, { colorA: '#ffd86b', colorB: '#5ff5ff', length: 2.75, width: 0.044, amp: 0.11, phase: 0.4, twist: 3.8 });
-      ribbon(anchors.wingR, { colorA: '#ffd86b', colorB: '#5ff5ff', length: 2.75, width: 0.044, amp: 0.11, phase: 2.2, twist: 3.8 });
-      ribbon(anchors.tail, { colorA: '#e879f9', colorB: '#ffd86b', length: 2.9, width: 0.052, amp: 0.09, phase: 3.9, twist: 4.6 });
-      ribbon(anchors.nose, { colorA: '#6ff7ff', colorB: '#c084fc', length: 1.85, width: 0.022, amp: 0.05, phase: 1.5, twist: 5.2 });
-      this.overdriveCrown(anchors);
-      this.notes(anchors);
-      this.chevrons(anchors);
+
+    // Tier 4 Hidden Transcendent Overdrive: 6 Bit-Wing Prismatic Light Wakes + Outer Nebula Ribbons + Meteoric Star Stream!
+    if (skinMode === 'celestial_overdrive' && style !== 'glitch_smoke') {
+      const cGold = isLight ? '#d97706' : '#ffd86b';
+      const cCyan = isLight ? '#0891b2' : '#5ff5ff';
+      const cViolet = isLight ? '#7e22ce' : '#e879f9';
+
+      // 6 slender prismatic feather-wake ribbons streaming directly off the 6 hovering bit-wings
+      extraTips.forEach((tip, i) => {
+        const colA = i % 3 === 1 ? cGold : cCyan;
+        const colB = i % 2 === 0 ? cViolet : cGold;
+        ribbon(tip.clone(), { colorA: colA, colorB: colB, length: 2.05, width: 0.022, amp: 0.055, phase: i * 0.9, twist: 4.8 });
+      });
+      // Outer main wingtip nebula streamers + central prismatic warp beam
+      ribbon(anchors.wingL, { colorA: cGold, colorB: cCyan, length: 2.75, width: 0.044, amp: 0.1, phase: 0.4, twist: 3.6 });
+      ribbon(anchors.wingR, { colorA: cGold, colorB: cCyan, length: 2.75, width: 0.044, amp: 0.1, phase: 2.2, twist: 3.6 });
+      ribbon(anchors.tail, { colorA: cCyan, colorB: cViolet, length: 2.85, width: 0.056, amp: 0.07, phase: 3.9, twist: 4.4 });
+      this.sparkStream(anchors, {
+        count: 72,
+        inner: isLight ? 'rgba(126,34,206,1)' : 'rgba(255,255,255,1)',
+        outer: isLight ? 'rgba(8,145,178,0)' : 'rgba(95,245,255,0)',
+        tint: isLight ? '#0891b2' : '#ffd86b',
+        spread: 0.44,
+        length: 2.4,
+        speed: 0.58,
+        sizeBase: 0.028,
+        additive: !isLight,
+      });
+      this.notes(anchors, isLight ? '#b45309' : '#ffe074', !isLight);
       this.vortexArcs(anchors);
       return;
     }
+
+    // Tier 3 Royal Zenith: Lush Imperial 24K Gold Silk Streamers + Golden Ember Cascade + Floating Golden Musical Notes!
+    if (skinMode === 'royal_zenith' && style !== 'glitch_smoke') {
+      const g1 = isLight ? '#b45309' : '#ffe47a';
+      const g2 = isLight ? '#f59e0b' : '#f97316';
+      ribbon(anchors.wingL, { colorA: g1, colorB: g2, length: 2.55, width: 0.046, amp: 0.095, phase: 0.3, twist: 2.8 });
+      ribbon(anchors.wingR, { colorA: g1, colorB: g2, length: 2.55, width: 0.046, amp: 0.095, phase: 2.1, twist: 2.8 });
+      ribbon(anchors.tail, { colorA: isLight ? '#d97706' : '#fff3b0', colorB: g2, length: 2.65, width: 0.054, amp: 0.075, phase: 4.0, twist: 3.4 });
+      this.sparkStream(anchors, {
+        count: 54,
+        inner: isLight ? 'rgba(217,119,6,1)' : 'rgba(255,245,180,1)',
+        outer: isLight ? 'rgba(245,158,11,0)' : 'rgba(245,158,11,0)',
+        tint: isLight ? '#d97706' : '#ffd166',
+        spread: 0.32,
+        length: 2.0,
+        speed: 0.48,
+        sizeBase: 0.025,
+        additive: !isLight,
+      });
+      this.notes(anchors, isLight ? '#b45309' : '#ffd970', !isLight);
+      return;
+    }
+
+    // Tier 2 Cyber Vanguard: Vivid Cobalt-Cyan & Neon-Violet Vortex Ribbons + Mach Shock Chevrons + Ion Spark Stream + Arcs!
+    if (skinMode === 'cyber_vanguard' && style !== 'glitch_smoke') {
+      const c1 = isLight ? '#0284c7' : '#38f0ff';
+      const c2 = isLight ? '#6d28d9' : '#9b6bff';
+      ribbon(anchors.wingL, { colorA: c1, colorB: c2, length: 2.35, width: 0.036, amp: 0.06, phase: 1.0, twist: 6.2 });
+      ribbon(anchors.wingR, { colorA: c1, colorB: c2, length: 2.35, width: 0.036, amp: 0.06, phase: 2.6, twist: 6.2 });
+      this.chevrons(anchors, isLight ? '#0284c7' : '#4fd8ff', !isLight);
+      this.sparkStream(anchors, {
+        count: 44,
+        inner: isLight ? 'rgba(2,132,199,1)' : 'rgba(210,250,255,1)',
+        outer: isLight ? 'rgba(109,40,217,0)' : 'rgba(56,240,255,0)',
+        tint: isLight ? '#0284c7' : '#5ff5ff',
+        spread: 0.16,
+        length: 1.75,
+        speed: 0.72,
+        sizeBase: 0.021,
+        additive: !isLight,
+      });
+      this.vortexArcs(anchors);
+      return;
+    }
+
     switch (style) {
       case 'gold_notes': {
-        ribbon(anchors.wingL, { colorA: '#5fd8ff', colorB: '#e6b84f', phase: 0.3 });
-        ribbon(anchors.wingR, { colorA: '#5fd8ff', colorB: '#e6b84f', phase: 2.1 });
-        ribbon(anchors.tail, { colorA: '#f2c46d', colorB: '#5fd8ff', width: 0.035, amp: 0.08, phase: 4.0, twist: 3.4 });
-        this.notes(anchors);
+        ribbon(anchors.wingL, { colorA: isLight ? '#0d9488' : '#5fd8ff', colorB: isLight ? '#d97706' : '#e6b84f', phase: 0.3 });
+        ribbon(anchors.wingR, { colorA: isLight ? '#0d9488' : '#5fd8ff', colorB: isLight ? '#d97706' : '#e6b84f', phase: 2.1 });
+        ribbon(anchors.tail, { colorA: isLight ? '#d97706' : '#f2c46d', colorB: isLight ? '#0d9488' : '#5fd8ff', width: 0.038, amp: 0.08, phase: 4.0, twist: 3.4 });
+        this.notes(anchors, isLight ? '#b45309' : '#f2c46d', !isLight);
         break;
       }
       case 'tesla_vortex': {
-        ribbon(anchors.wingL, { colorA: '#8f6bff', colorB: '#4fd8ff', width: 0.028, amp: 0.05, phase: 1, twist: 6 });
-        ribbon(anchors.wingR, { colorA: '#8f6bff', colorB: '#4fd8ff', width: 0.028, amp: 0.05, phase: 2.5, twist: 6 });
-        this.chevrons(anchors);
+        ribbon(anchors.wingL, { colorA: isLight ? '#6d28d9' : '#8f6bff', colorB: isLight ? '#0284c7' : '#4fd8ff', width: 0.032, amp: 0.05, phase: 1, twist: 6 });
+        ribbon(anchors.wingR, { colorA: isLight ? '#6d28d9' : '#8f6bff', colorB: isLight ? '#0284c7' : '#4fd8ff', width: 0.032, amp: 0.05, phase: 2.5, twist: 6 });
+        this.chevrons(anchors, isLight ? '#0284c7' : '#4fd8ff', !isLight);
         this.vortexArcs(anchors);
         break;
       }
       case 'math_halo':
         this.halo(anchors);
-        if (staff) ribbon(anchors.tail, { colorA: jade, colorB: '#e6b84f', width: 0.04, amp: 0.06 });
+        if (isLight) ribbon(anchors.tail, { colorA: '#0d9488', colorB: '#d97706', width: 0.04, amp: 0.06 });
         break;
       case 'glitch_smoke':
-        ribbon(anchors.wingL, { colorA: '#ff8a6b', colorB: '#f5c26b', length: 1.35, width: 0.018, amp: 0.11, phase: 0.6, twist: 4.2 });
-        ribbon(anchors.wingR, { colorA: '#ff8a6b', colorB: '#f5c26b', length: 1.35, width: 0.018, amp: 0.11, phase: 2.4, twist: 4.2 });
+        ribbon(anchors.wingL, { colorA: '#f97316', colorB: '#f59e0b', length: 1.35, width: 0.02, amp: 0.11, phase: 0.6, twist: 4.2 });
+        ribbon(anchors.wingR, { colorA: '#f97316', colorB: '#f59e0b', length: 1.35, width: 0.02, amp: 0.11, phase: 2.4, twist: 4.2 });
         this.glitch(anchors);
         break;
     }
@@ -438,10 +513,10 @@ export class TrailFx {
 
   private anchors: FxAnchors | null = null;
 
-  private notes(a: FxAnchors): void {
-    const tex = glyphTexture(['♪', '♫', '♩', '♬'], '#f2c46d');
+  private notes(a: FxAnchors, color = '#f2c46d', additive = true): void {
+    const tex = glyphTexture(['♪', '♫', '♩', '♬'], color);
     const N = 26;
-    const p = makePoints(N, tex, 4, true);
+    const p = makePoints(N, tex, 4, additive);
     for (let i = 0; i < N; i++) p.glyph[i] = i % 4;
     glow(p.points);
     this.group.add(p.points);
@@ -456,8 +531,8 @@ export class TrailFx {
         const x = src.x + Math.sin(i * 1.7 + t * 0.6) * 0.18 * u + (hash(i + 50) - 0.5) * 0.25;
         const y = src.y + 0.05 + u * 0.35 + Math.sin(t * 1.3 + i) * 0.04;
         p.pos.set([x, y, z], i * 3);
-        p.size[i] = 0.07 + 0.05 * hash(i + 9);
-        p.alpha[i] = Math.min(1, u * 6) * (1 - u) * 1.2;
+        p.size[i] = 0.075 + 0.05 * hash(i + 9);
+        p.alpha[i] = Math.min(1, u * 6) * (1 - u) * (additive ? 1.25 : 0.95);
       }
       p.points.geometry.attributes.position!.needsUpdate = true;
       p.points.geometry.attributes.aSize!.needsUpdate = true;
@@ -465,18 +540,57 @@ export class TrailFx {
     });
   }
 
-  private chevrons(a: FxAnchors): void {
+  /** High-velocity luminous engine spark / ember / starlight stream behind the thrusters. */
+  private sparkStream(
+    a: FxAnchors,
+    opts: { count: number; inner: string; outer: string; tint: string; spread: number; length: number; speed: number; sizeBase: number; additive: boolean },
+  ): void {
+    const tex = blobTexture(opts.inner, opts.outer);
+    const p = makePoints(opts.count, tex, 1, opts.additive);
+    p.mat.uniforms.uTint!.value.set(opts.tint);
+    glow(p.points);
+    this.group.add(p.points);
+    this.disposables.push(p.points.geometry, p.mat);
+    if (tex) this.disposables.push(tex);
+    this.updaters.push((t) => {
+      for (let i = 0; i < opts.count; i++) {
+        const u = (t * opts.speed + hash(i * 13 + 7)) % 1;
+        const swirl = hash(i * 29 + 3) * Math.PI * 2 + u * 5.0;
+        const rad = (0.018 + hash(i * 17 + 11) * opts.spread) * (0.25 + 0.9 * u);
+        const x = Math.cos(swirl) * rad;
+        const y = a.tail.y - 0.02 + Math.sin(swirl) * rad * 0.65 + (hash(i * 7) - 0.5) * 0.06;
+        const z = a.tail.z - 0.08 - u * opts.length;
+        p.pos.set([x, y, z], i * 3);
+        const twinkle = 0.65 + 0.35 * Math.sin(t * 14 + i * 2.3);
+        p.size[i] = opts.sizeBase * (0.55 + 0.9 * hash(i + 41)) * (1.0 - u * 0.55) * twinkle;
+        p.alpha[i] = Math.min(1, u * 7) * (1 - u) * (opts.additive ? 1.15 : 0.92);
+      }
+      p.points.geometry.attributes.position!.needsUpdate = true;
+      p.points.geometry.attributes.aSize!.needsUpdate = true;
+      p.points.geometry.attributes.aAlpha!.needsUpdate = true;
+    });
+  }
+
+  private chevrons(a: FxAnchors, colorHex = '#4fd8ff', additive = true): void {
     const shape = new BufferGeometry();
     // A flat "V" chevron pointing forward (+Z), lying in the XY plane facing back.
-    const w = 0.07;
-    const th = 0.012;
+    const w = 0.082;
+    const th = 0.015;
     const v = new Float32Array([
       -w, -w * 0.6, 0, -w + th, -w * 0.6, 0, 0, th * 0.5, 0, 0, -th, 0,
       w, -w * 0.6, 0, w - th, -w * 0.6, 0,
     ]);
     shape.setAttribute('position', new BufferAttribute(v, 3));
     shape.setIndex([0, 1, 2, 0, 2, 3, 4, 3, 2, 4, 2, 5]);
-    const mat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false });
+    const mat = new MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: additive ? 0.95 : 0.85,
+      blending: additive ? AdditiveBlending : NormalBlending,
+      depthWrite: false,
+      side: DoubleSide,
+      toneMapped: false,
+    });
     const N = 9;
     const inst = new InstancedMesh(shape, mat, N);
     inst.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -490,13 +604,13 @@ export class TrailFx {
     const s = new Vector3();
     this.updaters.push((t) => {
       for (let i = 0; i < N; i++) {
-        const u = (t * 0.55 + i / N) % 1;
-        const z = a.tail.z - 0.1 - u * 1.6;
-        const k = 1.2 - u * 0.7;
-        m.compose(new Vector3(0, a.tail.y - 0.04 + Math.sin(u * 6 + t) * 0.01, z), q, s.set(k, k, k));
+        const u = (t * 0.62 + i / N) % 1;
+        const z = a.tail.z - 0.14 - u * 1.65;
+        const k = 1.25 - u * 0.65;
+        m.compose(new Vector3(0, a.tail.y - 0.03 + Math.sin(u * 6 + t) * 0.01, z), q, s.set(k, k, k));
         inst.setMatrixAt(i, m);
         const fade = Math.min(1, u * 5) * (1 - u);
-        inst.setColorAt(i, c.set('#4fd8ff').multiplyScalar(2.2 * fade));
+        inst.setColorAt(i, c.set(colorHex).multiplyScalar((additive ? 2.2 : 1.15) * fade));
       }
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -601,63 +715,6 @@ export class TrailFx {
     void a;
   }
 
-  /** Hidden Tier 4 Transcendent Crown: 4 prismatic counter-rotating celestial rings + 8 starlight orbs! */
-  private overdriveCrown(_a: FxAnchors): void {
-    const colors = ['#ffd86b', '#5ff5ff', '#e879f9', '#ffe89e'];
-    const defs: [number, number, number, number][] = [
-      [0.58, 1.32, 0.28, 0],
-      [0.72, 0.96, -0.52, 1],
-      [0.46, 1.52, 0.92, 2],
-      [0.84, 1.57, 0.0, 3],
-    ];
-    const rings: Mesh[] = [];
-    for (const [r, tx, tz, ci] of defs) {
-      const mat = new MeshBasicMaterial({
-        color: new Color(colors[ci]!).multiplyScalar(1.35),
-        transparent: true,
-        opacity: 0.72,
-        blending: AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const g = new TorusGeometry(r, 0.0034, 8, 160);
-      const m = new Mesh(g, mat);
-      m.rotation.set(tx, 0, tz);
-      m.position.set(0, 0.03, -0.08);
-      glow(m);
-      this.group.add(m);
-      rings.push(m);
-      this.disposables.push(g, mat);
-    }
-    const orbGeo = new IcosahedronGeometry(0.013, 1);
-    const orbMat = new MeshBasicMaterial({ color: new Color('#fff3b0').multiplyScalar(2.1), toneMapped: false });
-    const orbs = new InstancedMesh(orbGeo, orbMat, 8);
-    orbs.instanceMatrix.setUsage(DynamicDrawUsage);
-    glow(orbs);
-    this.group.add(orbs);
-    this.disposables.push(orbGeo, orbMat);
-
-    const m4 = new Matrix4();
-    const q = new Quaternion();
-    const one = new Vector3(1, 1, 1);
-    const v = new Vector3();
-    this.updaters.push((t) => {
-      rings.forEach((r, i) => {
-        r.rotation.y = t * (0.32 + 0.11 * i) * (i % 2 ? -1 : 1);
-      });
-      for (let i = 0; i < 8; i++) {
-        const idx = i % defs.length;
-        const ring = rings[idx]!;
-        const rad = defs[idx]![0];
-        const ang = t * (0.85 + 0.14 * i) + i * 1.57;
-        v.set(Math.cos(ang) * rad, Math.sin(ang) * rad, 0).applyEuler(ring.rotation).add(ring.position);
-        m4.compose(v, q, one);
-        orbs.setMatrixAt(i, m4);
-      }
-      orbs.instanceMatrix.needsUpdate = true;
-    });
-  }
-
   private glitch(a: FxAnchors): void {
     // Subtle warm coral/amber flutter wind-streaks (no dark charcoal smoke blobs).
     const plane = new PlaneGeometry(1, 1);
@@ -702,6 +759,7 @@ export class TrailFx {
     this.updaters = [];
     this.group.clear();
     this.style = null;
-    this.overdrive = false;
+    this.skinMode = null;
+    this.extraCount = 0;
   }
 }

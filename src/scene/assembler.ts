@@ -17,7 +17,6 @@ import {
   Quaternion,
   Raycaster,
   ShaderMaterial,
-  TorusGeometry,
   Vector2,
   Vector3,
   type Camera,
@@ -43,6 +42,7 @@ import {
 } from './geometry/index';
 import { InkAtlas } from './materials/inkAtlas';
 import { createPaperMaterial, fiberTextures, partMaterial, stockBase, type FiberTextures, type PaperMaterial } from './materials/paperMaterial';
+import { SkinKit } from './skinKit';
 import { FLOOR_Y, type Stage } from './stage';
 import { THEMES, type ThemeId } from './themes';
 import { BLOOM_LAYER, TrailFx } from './vfx';
@@ -224,6 +224,7 @@ export class Assembler {
   /** Idle-motion root; everything glider-related hangs here. */
   readonly root = new Group();
   readonly fx: TrailFx;
+  readonly skinKit: SkinKit;
   readonly atlas: InkAtlas;
   private readonly nodes = new Map<ModuleKey, Node>();
   private readonly dying: Node[] = [];
@@ -238,7 +239,6 @@ export class Assembler {
   private geo: GliderGeometry | null = null;
   private theme: ThemeId = 'atelier';
   private skinMode: ArtifactSkinId | null = null;
-  private readonly studioOverdriveHalo = new Group();
   private fiber: FiberTextures | null = null;
   private paperKey = '';
   private exploded = false;
@@ -260,28 +260,14 @@ export class Assembler {
     this.atlas = new InkAtlas(opts.anisotropy);
     this.fx = new TrailFx(stage.arcs);
     this.root.add(this.fx.group);
+    this.skinKit = new SkinKit();
+    this.root.add(this.skinKit.group);
     this.sheet = new Mesh(new PlaneGeometry(0.62, 0.62), new MeshStandardMaterial({ map: this.atlas.texture, roughness: 0.9, side: DoubleSide, transparent: true }));
     this.sheet.position.set(0, 0.56, -0.12);
     this.sheet.rotation.x = -0.42;
     this.sheet.visible = false;
     this.sheet.userData.dna = 'paper';
     this.root.add(this.sheet);
-
-    // Compact celestial rings shown around the hovering plane in Studio when Hidden Tier 4 Overdrive is active.
-    const ringGold = new Mesh(
-      new TorusGeometry(0.46, 0.0032, 8, 128),
-      new MeshBasicMaterial({ color: '#ffd86b', transparent: true, opacity: 0.78, toneMapped: false }),
-    );
-    ringGold.rotation.set(1.28, 0, 0.32);
-    const ringCyan = new Mesh(
-      new TorusGeometry(0.54, 0.0028, 8, 128),
-      new MeshBasicMaterial({ color: '#6ff7ff', transparent: true, opacity: 0.68, toneMapped: false }),
-    );
-    ringCyan.rotation.set(0.95, 0, -0.48);
-    this.studioOverdriveHalo.position.set(0, 0.02, -0.06);
-    this.studioOverdriveHalo.visible = false;
-    this.studioOverdriveHalo.add(ringGold, ringCyan);
-    this.root.add(this.studioOverdriveHalo);
   }
 
   get exploding(): boolean {
@@ -352,17 +338,18 @@ export class Assembler {
     if (shieldMat instanceof ShaderMaterial && shieldMat.uniforms.uColor) {
       shieldMat.uniforms.uColor.value.set(skinMode === 'celestial_overdrive' ? '#f0abfc' : '#5fe0ff');
     }
-    this.fx.set(
-      spec.appearance.aeroFx.trailStyle,
-      this.theme,
-      {
-        wingL: v3(geo.wingTips.L),
-        wingR: v3(geo.wingTips.R),
-        tail: v3(geo.tailTip),
-        nose: v3(geo.noseTip),
-      },
-      skinMode === 'celestial_overdrive',
-    );
+    const anchors = {
+      wingL: v3(geo.wingTips.L),
+      wingR: v3(geo.wingTips.R),
+      tail: v3(geo.tailTip),
+      nose: v3(geo.noseTip),
+    };
+    const isWreck =
+      spec.appearance.wings.variant === 'ragged_scrap' ||
+      spec.appearance.nose.variant === 'crushed' ||
+      spec.appearance.aeroFx.trailStyle === 'glitch_smoke';
+    this.skinKit.sync(skinMode, this.theme, anchors, isWreck);
+    this.fx.set(spec.appearance.aeroFx.trailStyle, this.theme, anchors, skinMode, this.skinKit.bitWingTips);
     this.stage.setShadowFromTriangles(this.soup(geo));
     this.applyHighlight();
     this.stats = {
@@ -401,32 +388,73 @@ export class Assembler {
 
   private paperMaterial(flat: boolean): PaperMaterial {
     const p = this.spec!.appearance.paper;
-    const rimCol = this.skinMode === 'celestial_overdrive' ? '#f0abfc' : THEMES[this.theme].accents[0];
+    const rimCol =
+      this.skinMode === 'celestial_overdrive'
+        ? '#5ff5ff'
+        : this.skinMode === 'royal_zenith'
+          ? '#ffd86b'
+          : this.skinMode === 'cyber_vanguard'
+            ? '#38f0ff'
+            : THEMES[this.theme].accents[0];
     const mat = createPaperMaterial(p.variant, p.tint, this.atlas.texture, this.fiber!, flat, rimCol);
     if (this.skinMode === 'white_model') {
       mat.userData.uniforms.uPaperBase.value.set('#f7f8fa');
       mat.roughness = 0.96;
+      mat.metalness = 0;
       mat.sheen = 0;
       mat.clearcoat = 0;
       mat.emissiveIntensity = 0;
+    } else if (this.skinMode === 'cyber_vanguard') {
+      mat.userData.uniforms.uPaperBase.value.set('#0a2a5e');
+      mat.roughness = 0.68;
+      mat.metalness = 0.16;
+      mat.sheen = 0.35;
+      mat.sheenColor.set('#38f0ff');
+      mat.clearcoat = 0.28;
+      mat.emissive.set('#1e90ff');
+      mat.emissiveIntensity = 0.24;
+    } else if (this.skinMode === 'royal_zenith') {
+      mat.userData.uniforms.uPaperBase.value.set('#e8c064');
+      mat.roughness = 0.56;
+      mat.metalness = 0.24;
+      mat.sheen = 0.72;
+      mat.sheenColor.set('#ffe494');
+      mat.clearcoat = 0.38;
+      mat.emissive.set('#d4941a');
+      mat.emissiveIntensity = 0.08;
     } else if (this.skinMode === 'celestial_overdrive') {
-      mat.userData.uniforms.uPaperBase.value.set('#120a2a');
-      mat.sheenColor.set('#ffd86b');
-      mat.clearcoat = 0.42;
-      mat.emissive.set('#a855f7');
-      mat.emissiveIntensity = 0.22;
+      // Deep obsidian-cosmos lacquer that stays rich & jewel-dark even under bright Monument classroom lighting!
+      mat.color.set('#dce4ff');
+      mat.userData.uniforms.uPaperBase.value.set('#08051a');
+      mat.roughness = 0.38;
+      mat.metalness = 0.34;
+      mat.sheen = 0.22;
+      mat.sheenColor.set('#9333ea');
+      mat.clearcoat = 0.72;
+      mat.clearcoatRoughness = 0.18;
+      mat.emissive.set('#6d28d9');
+      mat.emissiveIntensity = 0.24;
     }
     return mat;
   }
 
   private materialFor(part: MeshData): Material {
     if (part.material === 'paper') return this.paperMaterial(part.flatShading);
+    // Keep Tier 1 `white_model` 100% pure matte hand-folded paper (no metallic brass nose tip or gold trim)
+    if (this.skinMode === 'white_model' && (part.material === 'goldFoil' || part.material === 'goldTrim')) {
+      return new MeshStandardMaterial({ color: '#f3f5f8', roughness: 0.96, metalness: 0, side: DoubleSide });
+    }
+    if (this.skinMode === 'cyber_vanguard' && part.material === 'goldFoil') {
+      return new MeshStandardMaterial({ color: '#1b3560', metalness: 0.85, roughness: 0.26, side: DoubleSide });
+    }
     const base =
       this.skinMode === 'white_model'
         ? '#f5f6f8'
-        : this.skinMode === 'celestial_overdrive'
-          ? '#160d33'
-          : stockBase(this.spec!.appearance.paper.variant, this.spec!.appearance.paper.tint);
+        : this.skinMode === 'royal_zenith'
+          ? '#e8c064'
+          : this.skinMode === 'celestial_overdrive'
+            ? '#0c0724'
+            : stockBase(this.spec!.appearance.paper.variant, this.spec!.appearance.paper.tint);
     return partMaterial(part.material, base, this.fiber!);
   }
 
@@ -537,6 +565,10 @@ export class Assembler {
     const inst = new InstancedMesh(box, this.stitchMat, count);
     if (this.skinMode === 'white_model') {
       this.stitchMat.color.set('#cfd6e2');
+    } else if (this.skinMode === 'cyber_vanguard') {
+      this.stitchMat.color.set('#38f0ff').multiplyScalar(1.85);
+    } else if (this.skinMode === 'royal_zenith') {
+      this.stitchMat.color.set('#ffd666').multiplyScalar(1.9);
     } else if (this.skinMode === 'celestial_overdrive') {
       this.stitchMat.color.set('#ffd86b').multiplyScalar(2.1);
     } else {
@@ -826,14 +858,10 @@ export class Assembler {
       0.03 * Math.sin(t * 0.7) * motion + upRoll,
     );
     if (!this.flying && !this.stage.isWidgetMode) this.stage.followShadow(0, -0.08, this.root.rotation.y, bob);
-    // Tier 1 `white_model` stays a pure minimalist white paper plane (no ribbons); Studio widget shows compact Overdrive rings when Tier 4 is active.
+    // Tier 1 `white_model` stays a pure minimalist white paper plane (no ribbons); SkinKit provides sculpted armor & active thruster plumes across Showroom, Studio Widget, and Flight!
     this.fx.group.visible = !this.flying && !this.stage.isWidgetMode && this.skinMode !== 'white_model';
-    const showStudioHalo = !this.flying && this.stage.isWidgetMode && this.skinMode === 'celestial_overdrive';
-    this.studioOverdriveHalo.visible = showStudioHalo;
-    if (showStudioHalo) {
-      this.studioOverdriveHalo.children[0]!.rotation.y = t * 0.45;
-      this.studioOverdriveHalo.children[1]!.rotation.y = -t * 0.36;
-    }
+    this.skinKit.group.visible = !this.exploded;
+    this.skinKit.tick(t, this.flying, this.stage.isWidgetMode);
 
     const step = Math.min(dt, 1 / 20);
     for (const n of this.nodes.values()) {
@@ -854,9 +882,23 @@ export class Assembler {
         n.scale.step(step);
       }
       n.rim.step(step);
-      const baseRim = this.skinMode === 'celestial_overdrive' ? Math.max(n.rim.x, 0.52 + 0.2 * Math.sin(t * 2.4)) : n.rim.x;
+      const baseRim =
+        this.skinMode === 'celestial_overdrive'
+          ? Math.max(n.rim.x, 0.62 + 0.22 * Math.sin(t * 2.4))
+          : this.skinMode === 'royal_zenith'
+            ? Math.max(n.rim.x, 0.34 + 0.1 * Math.sin(t * 1.8))
+            : this.skinMode === 'cyber_vanguard'
+              ? Math.max(n.rim.x, 0.4 + 0.12 * Math.sin(t * 2.8))
+              : n.rim.x;
       for (const mat of n.paper) mat.userData.uniforms.uRim.value = baseRim;
       for (const hw of n.hw.values()) {
+        // Hide the generic raw round hex_shield & tiny belly fuel_pod when the active SkinKit renders bespoke sculpted versions
+        const hideGeneric =
+          this.skinKit.ownsNoseShield &&
+          !this.exploded &&
+          (hw.kind === 'hex_shield' ||
+            ((this.skinMode === 'royal_zenith' || this.skinMode === 'celestial_overdrive') && hw.kind === 'fuel_pod'));
+        hw.mount.visible = !hideGeneric;
         hw.out.target = ex ? HW_EXPLODE : 0;
         if (!still) {
           hw.lift.step(step);

@@ -57,6 +57,22 @@ const WHITE_MODEL_PAL: Palette = {
   accent2: '#d5dbe4',
 };
 
+const ROYAL_ZENITH_PAL: Palette = {
+  plain: '#3d2808',
+  kw: '#7c2d12',
+  str: '#4d3308',
+  com: '#785a26',
+  num: '#92400e',
+  def: '#5c240a',
+  fn: '#6b3a0c',
+  type: '#7c2d12',
+  dec: '#9a5a08',
+  self: '#6e2b1b',
+  op: '#5c3c0e',
+  accent: '#d4961a',
+  accent2: '#f6d26e',
+};
+
 const OVERDRIVE_PAL: Palette = {
   plain: '#f3e8ff',
   kw: '#ffd86b',
@@ -171,13 +187,22 @@ export class InkAtlas {
     const spec = input.spec;
     const skinMode = input.skinMode ?? null;
     const variant = spec.appearance.paper.variant;
-    const pal = skinMode === 'white_model' ? WHITE_MODEL_PAL : skinMode === 'celestial_overdrive' ? OVERDRIVE_PAL : INK[variant];
+    const pal =
+      skinMode === 'white_model'
+        ? WHITE_MODEL_PAL
+        : skinMode === 'royal_zenith'
+          ? ROYAL_ZENITH_PAL
+          : skinMode === 'celestial_overdrive'
+            ? OVERDRIVE_PAL
+            : INK[variant];
     const base =
       skinMode === 'white_model'
-        ? '#f6f7f9'
-        : skinMode === 'celestial_overdrive'
-          ? '#0e0924'
-          : stockBase(variant, spec.appearance.paper.tint);
+        ? '#f7f8fa'
+        : skinMode === 'royal_zenith'
+          ? '#f3dca0'
+          : skinMode === 'celestial_overdrive'
+            ? '#08051a'
+            : stockBase(variant, spec.appearance.paper.tint);
     const rng = mulberry32((spec.appearance.paper.fiberSeed ^ 0xa71a5) >>> 0);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -237,53 +262,128 @@ export class InkAtlas {
     polyPath(ctx, o.polygon);
     ctx.clip();
     if (skinMode === 'white_model') {
-      // Tier 1 Starter: Stark minimalist plain white-model paper airplane (纯白素模纸飞机)
+      // Tier 1 Starter: Stark minimalist plain white-model paper airplane (纯白手折素模)
       const g = ctx.createLinearGradient(x0, y0, x1, y1);
       g.addColorStop(0, '#fbfcfd');
-      g.addColorStop(1, '#eceff4');
+      g.addColorStop(1, '#eef1f6');
       ctx.fillStyle = g;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Subtle hand-folded pencil crease guide
+      ctx.strokeStyle = 'rgba(155, 166, 184, 0.25)';
+      ctx.setLineDash([7, 7]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + (x1 - x0) * 0.5, y0);
+      ctx.lineTo(x0 + (x1 - x0) * 0.5, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
       polyPath(ctx, o.polygon);
-      ctx.strokeStyle = 'rgba(160, 170, 186, 0.45)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(165, 175, 192, 0.42)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (skinMode === 'royal_zenith') {
+      // Tier 3 Past-Life Peak: Imperial 24K Burnished Champagne-Gold & Ornate Baroque Filigree!
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      const g = ctx.createRadialGradient(cx, cy, 35, cx, cy, Math.max(x1 - x0, y1 - y0) * 0.72);
+      g.addColorStop(0, '#fff5d6');
+      g.addColorStop(0.55, '#f2d382');
+      g.addColorStop(1, '#cf9830');
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Radial imperial sunburst & gilded leaf hatching
+      const rootX = o.region === 'wingL' ? x1 : x0;
+      ctx.strokeStyle = 'rgba(180, 118, 20, 0.22)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 12; i++) {
+        const a = (o.region === 'wingL' ? Math.PI : 0) + (i / 11 - 0.5) * 2.1;
+        ctx.beginPath();
+        ctx.moveTo(rootX, cy);
+        ctx.lineTo(rootX + Math.cos(a) * 800, cy + Math.sin(a) * 800);
+        ctx.stroke();
+      }
+      // Concentric baroque astrolabe arcs in warm burnished gold
+      for (let i = 0; i < 4; i++) {
+        ctx.strokeStyle = 'rgba(196, 130, 18, 0.34)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(rootX, cy, 95 + i * 95, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      this.filigree(o, '#b87612', '#f4d88c');
+      polyPath(ctx, o.polygon);
+      ctx.strokeStyle = '#d4941a';
+      ctx.lineWidth = 11;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff1b8';
+      ctx.lineWidth = 3;
       ctx.stroke();
       ctx.restore();
       return;
     }
     if (skinMode === 'celestial_overdrive') {
-      // Tier 4 Hidden Transcendent Skin: Deep Astral Cosmos + 24K Gold & Cyan Star-Circuitry!
+      // Tier 4 Hidden Transcendent Skin: Deep Obsidian-Galaxy Lacquer + Prismatic Star-Constellations!
       const g = ctx.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, '#0b061d');
-      g.addColorStop(0.52, '#22104a');
-      g.addColorStop(1, '#0b2242');
+      g.addColorStop(0, '#050212');
+      g.addColorStop(0.45, '#190b3f');
+      g.addColorStop(0.82, '#0b1e46');
+      g.addColorStop(1, '#12082e');
       ctx.fillStyle = g;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Swirling cosmic nebula wash
+      const neb = ctx.createRadialGradient((x0 + x1) * 0.45, (y0 + y1) * 0.5, 20, (x0 + x1) * 0.5, (y0 + y1) * 0.5, (x1 - x0) * 0.65);
+      neb.addColorStop(0, 'rgba(168, 85, 247, 0.32)');
+      neb.addColorStop(0.55, 'rgba(6, 182, 212, 0.22)');
+      neb.addColorStop(1, 'rgba(5, 2, 18, 0)');
+      ctx.fillStyle = neb;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       // Pinpoint starfield + golden constellations
-      for (let i = 0; i < 95; i++) {
+      const stars: [number, number][] = [];
+      for (let i = 0; i < 120; i++) {
         const sx = x0 + rng() * (x1 - x0);
         const sy = y0 + rng() * (y1 - y0);
-        const sr = 0.9 + rng() * 2.1;
-        ctx.fillStyle = i % 3 === 0 ? `rgba(111,247,255,${0.4 + rng() * 0.55})` : `rgba(255,218,110,${0.4 + rng() * 0.55})`;
+        const sr = 0.9 + rng() * 2.2;
+        if (i < 16) stars.push([sx, sy]);
+        ctx.fillStyle =
+          i % 3 === 0
+            ? `rgba(95,245,255,${0.5 + rng() * 0.5})`
+            : i % 3 === 1
+              ? `rgba(255,216,107,${0.5 + rng() * 0.5})`
+              : `rgba(240,171,252,${0.45 + rng() * 0.5})`;
         ctx.beginPath();
         ctx.arc(sx, sy, sr, 0, Math.PI * 2);
         ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(255, 216, 107, 0.32)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i + 1 < stars.length; i += 2) {
+        ctx.beginPath();
+        ctx.moveTo(stars[i]![0], stars[i]![1]);
+        ctx.lineTo(stars[i + 1]![0], stars[i + 1]![1]);
+        ctx.stroke();
       }
       // Radiant golden & cyan sacred geometry arcs
       const rootX = o.region === 'wingL' ? x1 : x0;
       const midY = (y0 + y1) / 2;
       for (let i = 0; i < 5; i++) {
-        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 216, 107, 0.48)' : 'rgba(111, 247, 255, 0.42)';
-        ctx.lineWidth = i % 2 === 0 ? 1.8 : 1.2;
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 216, 107, 0.56)' : 'rgba(95, 245, 255, 0.48)';
+        ctx.lineWidth = i % 2 === 0 ? 2.0 : 1.4;
         ctx.beginPath();
-        ctx.arc(rootX, midY, 85 + i * 92, 0, Math.PI * 2);
+        ctx.arc(rootX, midY, 80 + i * 88, 0, Math.PI * 2);
         ctx.stroke();
       }
-      this.filigree(o, '#ffd86b', base);
+      this.filigree(o, '#ffd86b', '#0d0724');
       polyPath(ctx, o.polygon);
-      ctx.shadowColor = '#e879f9';
+      ctx.shadowColor = '#6ff7ff';
       ctx.shadowBlur = 18;
       ctx.strokeStyle = '#ffd86b';
-      ctx.lineWidth = 6.5;
+      ctx.lineWidth = 8.5;
+      ctx.stroke();
+      ctx.strokeStyle = '#5ff5ff';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
       ctx.shadowBlur = 0;
       ctx.restore();

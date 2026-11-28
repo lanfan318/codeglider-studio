@@ -121,6 +121,14 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
+          tail:
+            b.tail.variant === 'torn_tail'
+              ? b.tail
+              : {
+                  ...b.tail,
+                  variant: 'vortex_canard',
+                  canard: b.tail.canard ?? { span: 0.12, sweepDeg: 50, incidenceDeg: 3 },
+                },
           paper: { ...b.paper, variant: 'cobalt_blueprint', tint: 'sky' },
           aeroFx: { ...b.aeroFx, trailStyle: b.aeroFx.trailStyle === 'glitch_smoke' ? 'glitch_smoke' : 'tesla_vortex' },
         },
@@ -130,6 +138,9 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
+          nose: b.nose.variant === 'crushed' ? b.nose : { ...b.nose, variant: 'needle', crumple: 0 },
+          wings: b.wings.variant === 'ragged_scrap' ? b.wings : { ...b.wings, variant: 'royal_glider', damage: 0 },
+          tail: b.tail.variant === 'torn_tail' ? b.tail : { ...b.tail, variant: 'twin_fin' },
           paper: { ...b.paper, variant: 'ivory_gold', foil: 1, tint: 'gold' },
           aeroFx: { ...b.aeroFx, trailStyle: b.aeroFx.trailStyle === 'glitch_smoke' ? 'glitch_smoke' : 'gold_notes' },
         },
@@ -189,7 +200,10 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         appearance: {
           ...b,
           nose: b.nose.variant === 'crushed' ? b.nose : { ...b.nose, variant: 'needle', crumple: 0 },
-          wings: b.wings.variant === 'ragged_scrap' ? b.wings : { ...b.wings, variant: 'royal_glider', damage: 0 },
+          wings:
+            b.wings.variant === 'ragged_scrap'
+              ? b.wings
+              : { ...b.wings, variant: 'fractal_batwing', fractalDepth: 2, damage: 0 },
           tail: b.tail.variant === 'torn_tail' ? b.tail : { ...b.tail, variant: 'twin_fin' },
           paper: { ...b.paper, variant: 'obsidian_copper', foil: 1, crumple: 0, stain: 0, tint: null },
           hardware: { items: extraItems.slice(0, 6), overflow: 0 },

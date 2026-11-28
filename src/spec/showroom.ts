@@ -20,17 +20,18 @@ export interface ShowroomSkin {
   code: string;
 }
 
-const WHITE_MODEL_STARTER_CODE = `"""Tier 1 Starter: Minimalist White-Model Paper Glider."""
-def glide_ratio(lift: float, drag: float) -> float:
+const WHITE_MODEL_STARTER_CODE = `def glide_ratio(lift, drag):
     if drag <= 0:
-        return 0.0
+        return 0
     return lift / drag
 
 
-def check_launch(speed: float) -> bool:
-    if speed < 3.0:
-        return False
-    return glide_ratio(speed * 1.4, 1.2) > 1.0
+def check_launch(speed, wind):
+    if speed > 2:
+        if wind >= 0:
+            if speed > wind:
+                return glide_ratio(speed * 1.3, 1.2) > 1
+    return False
 `;
 
 const CELESTIAL_OVERDRIVE_CODE = `"""Hidden Tier 4: Celestial Astral Overdrive (Transcending Past-Life Pro-Max-Ultra)."""

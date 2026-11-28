@@ -164,8 +164,9 @@ export class Hud {
       } else if (isGrandFinaleWin) {
         prologueStory.innerHTML = `
           <div class="prologue-verdict coronation">
-            <b>👑 ${esc(t('story.finale.title', { name: pname }))}</b>
+            <b>🌌 ${esc(t('story.finale.title', { name: pname }))}</b>
             <p>${fmtTip(t('story.finale.body', { name: pname }))}</p>
+            <button id="result-watch-ascension" type="button" class="pill on" style="margin-top:8px">🌌 ${esc(t('cutscene.ascend.replayBtn'))}</button>
           </div>`;
         prologueStory.hidden = false;
       } else {

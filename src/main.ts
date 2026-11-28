@@ -214,6 +214,8 @@ const widget = new WidgetController({
   getPilotName: () => progress.pilotName,
 });
 
+let pendingAscensionResult: Parameters<Hud['showResult']>[0] = null;
+
 const cutscene = new SabotageCutscene({
   onPreparePeak: () => {
     setExplode(false);
@@ -222,7 +224,24 @@ const cutscene = new SabotageCutscene({
     stage?.setWidgetMode(false);
     stage?.setLeftInset(0);
     stage?.resize();
-    synth.chime();
+    if (!cutscene.isVideoAudioActive) synth.chime();
+  },
+  onPrepareAscension: () => {
+    setExplode(false);
+    const overdriveSkin = SHOWROOM_SKINS.find((s) => s.id === 'celestial-overdrive') ?? SHOWROOM_SKINS[0]!;
+    previewShowroomSkin(overdriveSkin);
+    if (course) course.group.visible = false;
+    stage?.setWidgetMode(false);
+    stage?.setLeftInset(0);
+    stage?.resize();
+    if (!cutscene.isVideoAudioActive) synth.chime();
+  },
+  onAscendAwaken: () => {
+    setExplode(false);
+    const overdriveSkin = SHOWROOM_SKINS.find((s) => s.id === 'celestial-overdrive') ?? SHOWROOM_SKINS[0]!;
+    previewShowroomSkin(overdriveSkin);
+    assembler?.playUpgrade();
+    stage?.triggerShake(0.025, 0.6, false);
   },
   onPeakMotion: (sec) => {
     if (!stage) return;
@@ -242,8 +261,10 @@ const cutscene = new SabotageCutscene({
       stage.anchor.position.set(0, 0, 0);
       stage.anchor.rotation.set(0, 0, 0);
     }
-    synth.unlock();
-    synth.sabotageImpact();
+    if (!cutscene.isVideoAudioActive) {
+      synth.unlock();
+      synth.sabotageImpact();
+    }
     stage?.triggerShake(0.056, 1.35, true);
     setExplode(true);
   },
@@ -252,7 +273,7 @@ const cutscene = new SabotageCutscene({
       stage.anchor.position.set(0, 0, 0);
       stage.anchor.rotation.set(0, 0, 0);
     }
-    synth.shatterAndClink();
+    if (!cutscene.isVideoAudioActive) synth.shatterAndClink();
     setExplode(false);
     const starterMission = MISSIONS[0]!;
     const rawBroken = buildSpec(starterMission.starterCode, { language: starterMission.language });
@@ -273,6 +294,26 @@ const cutscene = new SabotageCutscene({
     }
     setExplode(false);
     completePrologueAndStartGrowth(true);
+  },
+  onAscensionComplete: () => {
+    if (stage) {
+      stage.anchor.position.set(0, 0, 0);
+      stage.anchor.rotation.set(0, 0, 0);
+    }
+    setExplode(false);
+    const res = pendingAscensionResult;
+    pendingAscensionResult = null;
+    if (isArtifactSkinUnlocked(progress, 'celestial_overdrive')) {
+      progress.equippedSkin = 'celestial_overdrive';
+      saveProgress();
+    }
+    if (state.code) rebuild(state.code, false);
+    syncAllScreens();
+    syncStageViewport();
+    stage?.resize();
+    if (res) {
+      hud.showResult(res);
+    }
   },
 });
 
@@ -321,7 +362,21 @@ function startSabotageCutscene(): void {
   selectModule(null);
   state.screen = 'lobby';
   syncScreenDom();
-  cutscene.play(progress.pilotName);
+  cutscene.play(progress.pilotName, 'tribulation_fail');
+}
+
+function startAscensionCutscene(afterResult: Parameters<Hud['showResult']>[0] = null): void {
+  synth.unlock();
+  if (!progress.pilotName) {
+    progress.pilotName = t('story.defaultName');
+    saveProgress();
+    syncHangarPill();
+  }
+  pendingAscensionResult = afterResult;
+  hud.showResult(null);
+  popover.close();
+  selectModule(null);
+  cutscene.play(progress.pilotName, 'ascension_win');
 }
 
 const screens = new GameScreens({
@@ -346,6 +401,7 @@ const screens = new GameScreens({
   },
   onSelectArtifactSkin: (skinId) => selectArtifactSkin(skinId),
   onPlaySabotageAnim: () => startSabotageCutscene(),
+  onPlayAscensionAnim: () => startAscensionCutscene(null),
   onSkipPrologue: () => completePrologueAndStartGrowth(true),
   onReplayPrologue: () => {
     state.prologueStep = 'name';
@@ -1208,7 +1264,7 @@ function land(): void {
     if (state.facts) inspector.setRouteState(state.route, activeMission, missionEval, progress);
     syncAllScreens();
   }
-  hud.showResult({
+  const resultPayload: Parameters<Hud['showResult']>[0] = {
     grade: flight.grade,
     distanceM: tr.distanceM,
     gatesPassed: tr.gatesPassed,
@@ -1225,8 +1281,18 @@ function land(): void {
             hasNext: activeMission.step < MISSIONS.length,
           }
         : undefined,
-  });
+  };
   flight.last = flight.pending;
+  if (missionEval && activeMission?.step === 6 && missionEval.stars >= 1) {
+    // Hidden Stage 6 Cleared! Launch the Heavenly Tribulation Ascension Victory cutscene!
+    window.setTimeout(() => {
+      if (flight.mode === 'landed') {
+        startAscensionCutscene(resultPayload);
+      }
+    }, 360);
+    return;
+  }
+  hud.showResult(resultPayload);
 }
 
 function returnToWorkbench(snapCamera = false): void {
@@ -1324,7 +1390,12 @@ $('result-craft').addEventListener('click', () => {
 $('result-back').addEventListener('click', () => returnToWorkbench());
 $('result-replay').addEventListener('click', () => launch());
 $('result').addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-fix-line]');
+  const target = e.target as HTMLElement;
+  if (target.closest('#result-watch-ascension')) {
+    startAscensionCutscene(null);
+    return;
+  }
+  const btn = target.closest<HTMLButtonElement>('button[data-fix-line]');
   if (!btn) return;
   const line = Number(btn.dataset.fixLine);
   flight.originScreen = 'studio';
@@ -1519,6 +1590,7 @@ if (autoLaunch) launch();
   applyMissionAssist,
   launchPrologue,
   playSabotage: () => startSabotageCutscene(),
+  playAscension: () => startAscensionCutscene(null),
   skipCutsceneToOath: () => cutscene.skipToOath(),
   cutsceneOpen: () => cutscene.isOpen,
   cutsceneOathReady: () => cutscene.isOathReady,

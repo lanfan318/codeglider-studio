@@ -58,6 +58,7 @@ export interface ScreenEvents {
   onEditPilotName(): void;
   onSelectArtifactSkin(skinId: ArtifactSkinId): void;
   onPlaySabotageAnim(): void;
+  onPlayAscensionAnim(): void;
   onSkipPrologue(): void;
   onReplayPrologue(): void;
   onOpenLab(): void;
@@ -157,6 +158,7 @@ export class GameScreens {
       else if (b.dataset.act === 'edit-name') this.ev.onEditPilotName();
       else if (b.dataset.act === 'replay-prologue') this.ev.onReplayPrologue();
       else if (b.dataset.act === 'play-sabotage') this.ev.onPlaySabotageAnim();
+      else if (b.dataset.act === 'play-ascension') this.ev.onPlayAscensionAnim();
       else if (b.dataset.act === 'toggle-unlock') this.ev.onToggleUnlockAll();
       else if (b.dataset.act === 'open-hangar') this.ev.onOpenHangar();
       else if (b.dataset.stage) this.ev.onSelectMission(Number(b.dataset.stage));
@@ -469,7 +471,8 @@ export class GameScreens {
           </div>
           <div class="map-tools">
             <button type="button" class="pill" data-act="edit-name">✎ ${esc(pilotName)}</button>
-            <button type="button" class="pill" data-act="play-sabotage">🎞 ${esc(t('cutscene.watchShort'))}</button>
+            <button type="button" class="pill" data-act="play-sabotage">⚡ ${esc(t('cutscene.watchShort'))}</button>
+            ${(prog.missionStars['m6-royal-master'] ?? 0) >= 1 || prog.teacherUnlockAll ? `<button type="button" class="pill on" data-act="play-ascension">🌌 ${esc(t('cutscene.ascensionShort'))}</button>` : ''}
             <button type="button" class="pill" data-act="replay-prologue">🎬 ${esc(t('prologue.replayShort'))}</button>
             <button type="button" class="pill" data-act="open-hangar">${rank.icon} ★ ${stars}/${maxStars} · ${pts} XP</button>
             <button type="button" class="pill${prog.teacherUnlockAll ? ' on' : ''}" data-act="toggle-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">

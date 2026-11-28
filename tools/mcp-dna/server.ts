@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { pseudoToPython, pythonToPseudo } from '../../src/analysis/index';
 import { buildSpecWithFacts, diffSpecs, explainModule, specHash, type ModuleId } from '../../src/spec/index';
 
 export const SERVER_NAME = 'codeglider-dna';
@@ -73,6 +74,19 @@ export function explainModuleTool(args: { source: string; module: ModuleId; lang
   return explainModule(spec, args.module);
 }
 
+export function pseudocodeBridgeTool(args: { source: string; direction: 'to_pseudo' | 'to_python' }): unknown {
+  const converted = args.direction === 'to_pseudo' ? pythonToPseudo(args.source) : pseudoToPython(args.source);
+  const pyCode = args.direction === 'to_pseudo' ? args.source : converted;
+  const { spec } = buildSpecWithFacts(pyCode, { language: 'python' });
+  return {
+    direction: args.direction,
+    lineCount: converted.split('\n').length,
+    converted,
+    grade: spec.grade,
+    total: spec.total,
+  };
+}
+
 export function createServer(): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
@@ -118,6 +132,19 @@ export function createServer(): McpServer {
       },
     },
     async (args) => json(explainModuleTool(args)),
+  );
+
+  server.registerTool(
+    'pseudocode_bridge',
+    {
+      title: 'Classroom Pseudocode <-> Python 1:1 bridge',
+      description: 'Converts Python source to 1:1 line-aligned Chinese teaching pseudocode (`to_pseudo`) or back to valid Python (`to_python`) while preserving line numbers and static DNA scores.',
+      inputSchema: {
+        source: sourceSchema,
+        direction: z.enum(['to_pseudo', 'to_python']),
+      },
+    },
+    async (args) => json(pseudocodeBridgeTool(args)),
   );
 
   return server;

@@ -76,6 +76,7 @@ export interface ProgressState {
   parts: string[];
   achievements: AchievementId[];
   missionStars: Record<string, 0 | 1 | 2 | 3>;
+  missionAssistsUsed: Record<string, number>;
   bestDistanceM: number;
   flightsCompleted: number;
   teacherUnlockAll: boolean;
@@ -94,6 +95,7 @@ export function emptyProgress(): ProgressState {
     parts: [],
     achievements: [],
     missionStars: {},
+    missionAssistsUsed: {},
     bestDistanceM: 0,
     flightsCompleted: 0,
     teacherUnlockAll: false,
@@ -113,11 +115,18 @@ export function parseProgress(raw: string | null | undefined): ProgressState {
         if (v === 1 || v === 2 || v === 3) stars[k] = v;
       }
     }
+    const assists: Record<string, number> = {};
+    if (p.missionAssistsUsed && typeof p.missionAssistsUsed === 'object') {
+      for (const [k, v] of Object.entries(p.missionAssistsUsed)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) assists[k] = Math.min(3, Math.floor(v));
+      }
+    }
     return {
       version: 1,
       parts: Array.isArray(p.parts) ? p.parts.filter((x): x is string => typeof x === 'string' && validPartIds.has(x)) : [],
       achievements: Array.isArray(p.achievements) ? p.achievements.filter((x): x is AchievementId => typeof x === 'string' && validAchIds.has(x as AchievementId)) : [],
       missionStars: stars,
+      missionAssistsUsed: assists,
       bestDistanceM: typeof p.bestDistanceM === 'number' && Number.isFinite(p.bestDistanceM) ? Math.max(0, p.bestDistanceM) : 0,
       flightsCompleted: typeof p.flightsCompleted === 'number' && Number.isFinite(p.flightsCompleted) ? Math.max(0, Math.floor(p.flightsCompleted)) : 0,
       teacherUnlockAll: !!p.teacherUnlockAll,

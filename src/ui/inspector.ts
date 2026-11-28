@@ -1,15 +1,15 @@
 // Dedicated Embedded Code Studio IDE (`#inspector`):
-// - Resizable left sidebar (`#ide-sash` drag splitter) with Academy objectives / Open Lab samples,
-//   interactive 6-module DNA cards, and Live Fix Diagnostics;
-// - Persistent 3D-part <-> Code-line highlighting (`pinModuleHighlight` + `#part-link-bar`) so clicking
-//   Nose / Wings / Tail highlights and scrolls to its exact owning lines while editing;
-// - 6-dimension live score strip + read-only Grade Seal + primary `▶ 开始` button.
+// - Resizable left sidebar (`#ide-sash` drag splitter) with Academy objectives + 3-charge Auto-Fix Assist (`🪄`),
+//   Red / Amber / Green color-coded 6-module DNA cards with fused inline error drawers;
+// - Classroom 1:1 Chinese Pseudocode <-> Python toggle (`#editor-bar`) defaulting to Pseudocode in `classroom` mode;
+// - Persistent 3D-part <-> Code-line highlighting (`pinModuleHighlight` + `#part-link-bar`).
+import { pseudoToPython, pythonToPseudo } from '../analysis/index';
 import { t } from '../i18n/index';
-import { MISSIONS, type MissionDef, type MissionEvaluation } from '../missions/index';
+import { MAX_MISSION_ASSISTS, MISSIONS, type MissionDef, type MissionEvaluation } from '../missions/index';
 import type { ProgressState } from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
 import { highlight } from '../scene/materials/syntax';
-import { diagnoseFlight, explainModule, type DimensionId, type Language, type OrigamiChimeraSpec } from '../spec/index';
+import { explainModule, type DimensionId, type Finding, type Language, type OrigamiChimeraSpec } from '../spec/index';
 
 export interface PresetPill {
   id: string;
@@ -42,10 +42,108 @@ const PAD_TOP = 12;
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
+export type CodeViewMode = 'pseudo' | 'code';
+
+interface GroupedIssue {
+  ruleId: string;
+  severity: 'error' | 'warn' | 'info';
+  line: number;
+  count: number;
+  points: number;
+  titleKey: string;
+  tipKey: string;
+}
+
+interface ModuleHealth {
+  state: 'err' | 'warn' | 'ok';
+  badge: string;
+  issues: GroupedIssue[];
+}
+
+function groupFindings(findings: readonly Finding[]): GroupedIssue[] {
+  const byRule = new Map<string, GroupedIssue>();
+  for (const f of findings) {
+    const cur = byRule.get(f.ruleId);
+    if (!cur) {
+      byRule.set(f.ruleId, {
+        ruleId: f.ruleId,
+        severity: f.severity,
+        line: f.line,
+        count: 1,
+        points: Math.abs(f.points),
+        titleKey: f.messageKey,
+        tipKey: f.tipKey,
+      });
+    } else {
+      cur.count += 1;
+      cur.points += Math.abs(f.points);
+      if (f.line < cur.line) cur.line = f.line;
+      if (f.severity === 'error' || (f.severity === 'warn' && cur.severity === 'info')) cur.severity = f.severity;
+    }
+  }
+  const sevRank = { error: 0, warn: 1, info: 2 } as const;
+  return [...byRule.values()].sort((a, b) => sevRank[a.severity] - sevRank[b.severity] || b.points - a.points || a.line - b.line);
+}
+
+function moduleHealthOf(spec: OrigamiChimeraSpec, m: DnaModule): ModuleHealth {
+  const clips = spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((s, i) => s + i.count, 0);
+  const failedGates = (['structure', 'modularity', 'naming', 'readability', 'hygiene'] as const).filter((d) => spec.scores[d] < 60).length;
+
+  if (m === 'aeroFx') {
+    const topIssues = groupFindings(spec.findings).slice(0, 3);
+    if (spec.grade === 'D' || spec.grade === 'F' || spec.total < 50) {
+      return { state: 'err', badge: t('module.status.crash'), issues: topIssues };
+    }
+    if (failedGates > 0) {
+      return { state: 'warn', badge: t('module.status.gatesMiss', { n: failedGates }), issues: topIssues.slice(0, 2) };
+    }
+    return { state: 'ok', badge: t('module.status.ok'), issues: [] };
+  }
+
+  if (m === 'hardware') {
+    const issues = groupFindings(spec.findings.filter((f) => f.dimension === 'hygiene' || f.dimension === 'guard'));
+    const hasErr = clips > 0 || spec.scores.hygiene < 60 || issues.some((x) => x.severity === 'error');
+    if (hasErr) {
+      return {
+        state: 'err',
+        badge: clips > 0 ? `📎 ${clips} · ${t('module.status.issues', { n: Math.max(1, issues.length) })}` : t('module.status.issues', { n: Math.max(1, issues.length) }),
+        issues,
+      };
+    }
+    if (issues.length > 0) {
+      return { state: 'warn', badge: t('module.status.tips', { n: issues.length }), issues };
+    }
+    return { state: 'ok', badge: t('module.status.ok'), issues: [] };
+  }
+
+  const dimMap: Record<Exclude<DnaModule, 'hardware' | 'aeroFx'>, DimensionId> = {
+    nose: 'structure',
+    wings: 'modularity',
+    tail: 'naming',
+    paper: 'readability',
+  };
+  const dim = dimMap[m];
+  const score = spec.scores[dim];
+  const issues = groupFindings(spec.findings.filter((f) => f.dimension === dim));
+  const brokenVariant =
+    (m === 'nose' && spec.base.nose.variant === 'crushed') ||
+    (m === 'wings' && spec.base.wings.variant === 'ragged_scrap') ||
+    (m === 'tail' && spec.base.tail.variant === 'torn_tail') ||
+    (m === 'paper' && spec.base.paper.variant === 'graph_scrap');
+  const hasErr = score < 60 || brokenVariant || issues.some((x) => x.severity === 'error');
+  if (hasErr) {
+    return { state: 'err', badge: t('module.status.issues', { n: Math.max(1, issues.length) }), issues };
+  }
+  if (issues.length > 0 || score < 75) {
+    return { state: 'warn', badge: issues.length > 0 ? t('module.status.tips', { n: issues.length }) : `${Math.round(score)} pts`, issues };
+  }
+  return { state: 'ok', badge: t('module.status.ok'), issues: [] };
+}
+
 export interface InspectorEvents {
   onPreset(id: string): void;
   onCode(code: string): void;
-  /** Module card clicked: pins persistent code-line highlight and selects the 3D module. */
+  /** Module card clicked: pins persistent code-line highlight and selects/expands the 3D module. */
   onSelectModule(m: DnaModule | null): void;
   /** Codex book button clicked on a module card or the part-link bar. */
   onOpenCodex(m: DnaModule, rect: DOMRect): void;
@@ -67,6 +165,8 @@ export interface InspectorEvents {
   onSelectMission?(step: number): void;
   /** Academy reset starter code clicked. */
   onResetMission?(): void;
+  /** Academy quota-limited Auto-Fix Assist clicked (`🪄`). */
+  onAssistMission?(): void;
   /** Teacher unlock-all stages toggled. */
   onToggleUnlockAll?(): void;
 }
@@ -83,6 +183,7 @@ export class Inspector {
   private readonly subtitle: HTMLElement;
   private readonly dimStrip: HTMLElement;
   private readonly gradeNote: HTMLElement;
+  private readonly editorBar: HTMLElement;
   private readonly partBar: HTMLElement;
   private readonly gutter: HTMLElement;
   private readonly gutterInner: HTMLElement;
@@ -93,6 +194,8 @@ export class Inspector {
   private readonly because: HTMLElement;
   private readonly chips: HTMLElement;
   private language: Language = 'python';
+  private codeView: CodeViewMode = 'code';
+  private canonicalCode = '';
   private selected: DnaModule | null = null;
   private pinnedLines: number[] = [];
   private hoverLines: number[] = [];
@@ -103,9 +206,8 @@ export class Inspector {
   private lastGrade = '';
   private activePreset: string | null = null;
   private fileTitle = '';
-  private fixOpen = true;
   private wide = false;
-  private sidebarWidth = 310;
+  private sidebarWidth = 322;
   private route: 'lab' | 'academy' = 'lab';
   private activeMission: MissionDef | null = null;
   private activeMissionEval: MissionEvaluation | null = null;
@@ -115,7 +217,9 @@ export class Inspector {
   constructor(
     root: HTMLElement,
     private readonly ev: InspectorEvents,
+    defaultCodeView: CodeViewMode = 'code',
   ) {
+    this.codeView = defaultCodeView;
     const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
     this.labBar = q('#lab-bar');
     this.mapBtn = q<HTMLButtonElement>('#studio-map-btn');
@@ -128,6 +232,7 @@ export class Inspector {
     this.subtitle = q('#subtitle');
     this.dimStrip = q('#dim-strip');
     this.gradeNote = q('#grade-note');
+    this.editorBar = q('#editor-bar');
     this.partBar = q('#part-link-bar');
     this.gutter = q('#code-gutter');
     this.gutterInner = document.createElement('div');
@@ -136,6 +241,7 @@ export class Inspector {
     this.textarea = q<HTMLTextAreaElement>('#code');
     this.pre = q('#code-hl');
     this.fixTray = q('#fix-tray');
+    this.fixTray.hidden = true;
     this.because = q('#because');
     this.chips = q('#chips');
     this.marks = document.createElement('div');
@@ -144,6 +250,7 @@ export class Inspector {
     this.pre.parentElement!.insertBefore(this.marks, this.pre);
 
     this.renderSamples();
+    this.renderEditorBar();
     this.sampleSelect.addEventListener('change', () => {
       const v = this.sampleSelect.value;
       if (v && v !== '__custom__') this.ev.onPreset(v);
@@ -155,6 +262,13 @@ export class Inspector {
     q('#studio-ghost-btn').addEventListener('click', () => this.ev.onCaptureGhost?.());
 
     this.bindSidebarResize();
+
+    this.editorBar.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cview]');
+      if (!b) return;
+      const next = b.dataset.cview as CodeViewMode;
+      if (next === 'pseudo' || next === 'code') this.setCodeView(next);
+    });
 
     this.partBar.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-pact]');
@@ -169,6 +283,7 @@ export class Inspector {
       if (!b || b.disabled) return;
       if (b.dataset.mstep) this.ev.onSelectMission?.(Number(b.dataset.mstep));
       else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
+      else if (b.dataset.act === 'm-assist') this.ev.onAssistMission?.();
       else if (b.dataset.act === 'm-hint') {
         this.hintOpen = !this.hintOpen;
         this.renderAcademyBar();
@@ -180,35 +295,23 @@ export class Inspector {
       if (row) this.jumpTo(Number(row.dataset.ln));
     });
 
-    this.fixTray.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
-      const launchBtn = target.closest<HTMLButtonElement>('button[data-act="quick-launch"]');
-      if (launchBtn) {
-        this.ev.onQuickLaunch?.();
-        return;
-      }
-      const toggleBtn = target.closest<HTMLButtonElement>('button[data-act="toggle-fix"]');
-      if (toggleBtn) {
-        this.fixOpen = !this.fixOpen;
-        this.renderFixTray();
-        return;
-      }
-      const jumpBtn = target.closest<HTMLElement>('[data-fix-ln]');
-      if (jumpBtn) {
-        this.jumpTo(Number(jumpBtn.dataset.fixLn));
-      }
-    });
-
     this.renderChips();
     this.chips.addEventListener('click', (e) => {
-      const codexBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-codex]');
+      const target = e.target as HTMLElement;
+      const jumpBtn = target.closest<HTMLElement>('[data-mod-ln]');
+      if (jumpBtn) {
+        e.stopPropagation();
+        this.jumpTo(Number(jumpBtn.dataset.modLn));
+        return;
+      }
+      const codexBtn = target.closest<HTMLButtonElement>('button[data-codex]');
       if (codexBtn) {
         e.stopPropagation();
         const m = codexBtn.dataset.codex as DnaModule;
         this.ev.onOpenCodex(m, codexBtn.getBoundingClientRect());
         return;
       }
-      const card = (e.target as HTMLElement).closest<HTMLElement>('[data-m]');
+      const card = target.closest<HTMLElement>('[data-m]');
       if (!card) return;
       const m = card.dataset.m as DnaModule;
       this.ev.onSelectModule(this.selected === m ? null : m);
@@ -220,13 +323,49 @@ export class Inspector {
     this.chips.addEventListener('focusout', () => this.ev.onChipHover(null));
 
     this.textarea.addEventListener('input', () => {
+      this.canonicalCode = this.isPseudoActive ? pseudoToPython(this.textarea.value) : this.textarea.value;
       this.paint();
       window.clearTimeout(this.debounce);
-      this.debounce = window.setTimeout(() => this.ev.onCode(this.textarea.value), 140);
+      this.debounce = window.setTimeout(() => this.ev.onCode(this.canonicalCode), 140);
     });
     this.textarea.addEventListener('scroll', () => this.syncScroll());
     this.textarea.addEventListener('keydown', (e) => this.handleEditorKey(e));
-    for (const ev of ['keyup', 'click', 'select'] as const) this.textarea.addEventListener(ev, () => this.trackCursor());
+    for (const evName of ['keyup', 'click', 'select'] as const) this.textarea.addEventListener(evName, () => this.trackCursor());
+  }
+
+  get isPseudoActive(): boolean {
+    return this.language === 'python' && this.codeView === 'pseudo';
+  }
+
+  get activeCodeView(): CodeViewMode {
+    return this.isPseudoActive ? 'pseudo' : 'code';
+  }
+
+  /** Switches between Classroom Chinese Pseudocode (`pseudo`) and standard Python (`code`) while keeping 1:1 line sync. */
+  setCodeView(next: CodeViewMode): void {
+    if (this.language !== 'python' || next === this.codeView) return;
+    this.canonicalCode = this.isPseudoActive ? pseudoToPython(this.textarea.value) : this.textarea.value;
+    const scrollTop = this.textarea.scrollTop;
+    this.codeView = next;
+    this.textarea.value = this.isPseudoActive ? pythonToPseudo(this.canonicalCode) : this.canonicalCode;
+    this.textarea.scrollTop = scrollTop;
+    this.renderEditorBar();
+    this.paint();
+    this.ev.onCode(this.canonicalCode);
+  }
+
+  private renderEditorBar(): void {
+    if (this.language !== 'python') {
+      this.editorBar.innerHTML = `<span class="eb-note">📘 ${esc(t(`language.${this.language}`))}</span>`;
+      return;
+    }
+    const ps = this.isPseudoActive;
+    this.editorBar.innerHTML = `
+      <div class="cv-toggle" role="tablist" aria-label="${esc(t('editor.viewLabel'))}">
+        <button type="button" role="tab" aria-selected="${ps}" class="cv-btn${ps ? ' on' : ''}" data-cview="pseudo">📝 ${esc(t('editor.view.pseudo'))}</button>
+        <button type="button" role="tab" aria-selected="${!ps}" class="cv-btn${!ps ? ' on' : ''}" data-cview="code">🐍 ${esc(t('editor.view.python'))}</button>
+      </div>
+      <span class="eb-note">${esc(t(ps ? 'editor.note.pseudo' : 'editor.note.python'))}</span>`;
   }
 
   private bindSidebarResize(): void {
@@ -237,7 +376,7 @@ export class Inspector {
       const w0 = this.sidebarWidth;
       this.sash.classList.add('dragging');
       const onMove = (mv: PointerEvent): void => {
-        this.sidebarWidth = Math.min(Math.round(window.innerWidth * 0.48), Math.max(210, w0 + (mv.clientX - startX)));
+        this.sidebarWidth = Math.min(Math.round(window.innerWidth * 0.48), Math.max(220, w0 + (mv.clientX - startX)));
         this.sidebar.style.width = `${this.sidebarWidth}px`;
       };
       const onUp = (): void => {
@@ -249,7 +388,7 @@ export class Inspector {
       window.addEventListener('pointerup', onUp);
     });
     this.sash.addEventListener('dblclick', () => {
-      this.sidebarWidth = 310;
+      this.sidebarWidth = 322;
       this.sidebar.style.width = `${this.sidebarWidth}px`;
     });
   }
@@ -272,7 +411,10 @@ export class Inspector {
       const beforeCaret = value.slice(lineStart, st);
       const indent = /^[\t ]*/.exec(beforeCaret)?.[0] ?? '';
       const trimmed = beforeCaret.trimEnd();
-      const extra = (this.language === 'python' && trimmed.endsWith(':')) || (this.language !== 'python' && trimmed.endsWith('{')) ? unit : '';
+      const extra =
+        (this.language === 'python' && (trimmed.endsWith(':') || trimmed.endsWith('：'))) || (this.language !== 'python' && trimmed.endsWith('{'))
+          ? unit
+          : '';
       this.insertText('\n' + indent + extra);
       return;
     }
@@ -327,8 +469,6 @@ export class Inspector {
   }
 
   openFixWorkspace(line?: number): void {
-    this.fixOpen = true;
-    this.renderFixTray();
     if (line && Number.isFinite(line) && line > 0) this.jumpTo(line);
   }
 
@@ -366,6 +506,10 @@ export class Inspector {
       : '';
     const hintHtml = this.hintOpen ? `<div class="ac-hint">💡 ${fmtTip(t(m.hintKey))}</div>` : '';
     const unlockLabel = prog.teacherUnlockAll ? '🔓' : '🔒';
+    const used = prog.missionAssistsUsed[m.id] ?? 0;
+    const left = Math.max(0, MAX_MISSION_ASSISTS - used);
+    const alreadySolved = this.canonicalCode === m.solutionCode;
+    const assistDisabled = left <= 0 || alreadySolved;
 
     this.academyBar.innerHTML = `
       <div class="ac-top">
@@ -382,6 +526,12 @@ export class Inspector {
         </div>
         <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
         <ul class="ac-checks">${checksHtml}</ul>
+        <div class="ac-assist-row">
+          <button type="button" class="ac-assist-btn${left <= 0 ? ' empty' : ''}" data-act="m-assist"${assistDisabled ? ' disabled' : ''} title="${esc(t('mission.ui.assistTip'))}">
+            <span>🪄 ${esc(t(left <= 0 ? 'mission.ui.assistEmpty' : alreadySolved ? 'mission.ui.assistSolved' : 'mission.ui.assistBtn'))}</span>
+            <b class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</b>
+          </button>
+        </div>
         ${hintHtml}
       </div>`;
   }
@@ -402,24 +552,69 @@ export class Inspector {
     this.setPresetActive(this.activePreset);
   }
 
+  /** Renders the 6 Red/Amber/Green color-coded Origami Module Cards, with an inline diagnostic drawer inside the selected card! */
   private renderChips(): void {
-    this.chips.innerHTML = CHIPS.map(
-      (c) => `<div class="chip-card" data-m="${c.id}" tabindex="0" role="button">
+    const spec = this.spec;
+    this.chips.innerHTML = CHIPS.map((c) => {
+      const m = c.id;
+      const active = this.selected === m;
+      if (!spec) {
+        return `<div class="chip-card${active ? ' active' : ''}" data-m="${m}" tabindex="0" role="button">
+          <div class="cc-top">
+            <span class="chip-icon">${c.icon}</span>
+            <b class="chip-label">${esc(t(`module.${m}.name`))}</b>
+            <button type="button" class="cc-book" data-codex="${m}" title="${esc(t('studio.openCodex'))}">📖</button>
+          </div>
+          <small class="cc-var" data-var="${m}">—</small>
+        </div>`;
+      }
+      const e = explainModule(spec, m);
+      const variant = variantLabel(m, e.variant, spec);
+      const health = moduleHealthOf(spec, m);
+      const cls = `chip-card mod-${health.state}${active ? ' active' : ''}`;
+      const driver = e.driver === 'grade' ? `${t('dim.grade.name')} ${spec.grade}` : `${t(`dim.${e.driver}.name`)} ${Math.round(e.driverScore)}`;
+
+      let drawer = '';
+      if (active) {
+        const rows = health.issues.length
+          ? `<ul class="cc-issues">${health.issues
+              .map(
+                (iss) => `<li class="cc-issue sev-${iss.severity}" data-mod-ln="${iss.line}">
+                  <div class="cc-issue-top">
+                    <span class="cc-issue-title"><b>${esc(t(iss.titleKey))}</b>${iss.count > 1 ? ` <i>×${iss.count}</i>` : ''}</span>
+                    <button type="button" class="cc-ln-btn" data-mod-ln="${iss.line}">L${iss.line}</button>
+                  </div>
+                  <div class="cc-issue-tip">${fmtTip(t(iss.tipKey))}</div>
+                </li>`,
+              )
+              .join('')}</ul>`
+          : `<div class="cc-clean">✓ ${esc(t('module.drawer.clean'))}</div>`;
+
+        drawer = `<div class="cc-drawer">
+          <div class="cc-drawer-head">
+            <span>${esc(driver)}</span>
+            <small>${esc(t(`module.${m}.why`))}</small>
+          </div>
+          ${rows}
+        </div>`;
+      }
+
+      return `<div class="${cls}" data-m="${m}" tabindex="0" role="button" aria-expanded="${active}" title="${esc(t('ui.chip.title', { module: t(`module.${m}.name`), variant }))}">
         <div class="cc-top">
           <span class="chip-icon">${c.icon}</span>
-          <b class="chip-label">${esc(t(`module.${c.id}.name`))}</b>
-          <button type="button" class="cc-book" data-codex="${c.id}" title="${esc(t('studio.openCodex'))}">📖</button>
+          <b class="chip-label">${esc(t(`module.${m}.name`))}</b>
+          <span class="cc-status ${health.state}">${esc(health.badge)}</span>
+          <button type="button" class="cc-book" data-codex="${m}" title="${esc(t('studio.openCodex'))}">📖</button>
         </div>
-        <small class="cc-var" data-var="${c.id}">—</small>
-      </div>`,
-    ).join('');
-    this.decorateChips();
-    this.hoverChip(null);
-    this.syncChipSelection();
+        <small class="cc-var" data-var="${m}">${esc(variant)}</small>
+        ${drawer}
+      </div>`;
+    }).join('');
   }
 
   relabel(): void {
     this.renderSamples();
+    this.renderEditorBar();
     this.renderChips();
     if (this.route === 'academy') this.renderAcademyBar();
     if (this.spec) this.setSpec(this.spec, this.fileTitle);
@@ -433,14 +628,16 @@ export class Inspector {
 
   setCode(code: string, language: Language): void {
     this.language = language;
-    this.textarea.value = code;
+    this.canonicalCode = code;
+    this.textarea.value = this.isPseudoActive ? pythonToPseudo(code) : code;
     this.textarea.scrollTop = 0;
     this.lastCursor = -1;
+    this.renderEditorBar();
     this.paint();
   }
 
   get code(): string {
-    return this.textarea.value;
+    return this.canonicalCode;
   }
 
   private insertText(s: string): void {
@@ -459,7 +656,7 @@ export class Inspector {
   }
 
   private paint(): void {
-    const lines = highlight(this.textarea.value, this.language);
+    const lines = highlight(this.textarea.value, this.language, this.isPseudoActive);
     this.pre.innerHTML = lines.map((segs) => segs.map((s) => (s.kind === 'plain' ? esc(s.text) : `<span class="t-${s.kind}">${esc(s.text)}</span>`)).join('')).join('\n') + '\n';
     this.renderGutter(lines.length);
     this.syncScroll();
@@ -519,15 +716,19 @@ export class Inspector {
     this.marks.innerHTML = html;
   }
 
-  /** Pins persistent line highlights in the code editor when a 3D part or module card is clicked! */
+  /** Pins persistent line highlights in the code editor and expands that module's inline diagnostic drawer! */
   pinModuleHighlight(m: DnaModule | null, lines: number[], primary: number | null, scroll = true): void {
     this.selected = m;
     this.pinnedLines = m ? lines : [];
-    this.syncChipSelection();
+    this.renderChips();
     this.renderMarks();
     this.renderGutter();
     this.renderPartLinkBar();
-    if (m && scroll && primary !== null) this.scrollToLine(primary);
+    if (m && scroll) {
+      const card = this.chips.querySelector<HTMLElement>(`[data-m="${m}"]`);
+      card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      if (primary !== null) this.scrollToLine(primary);
+    }
   }
 
   /** Transient hover highlight (never erases pinned click highlights!). */
@@ -596,9 +797,11 @@ export class Inspector {
   // ------------------------------------------------------------------ spec
 
   setSpec(spec: OrigamiChimeraSpec, title: string): void {
+    const langChanged = this.language !== spec.language;
     this.spec = spec;
     this.fileTitle = title;
     this.language = spec.language;
+    if (langChanged) this.renderEditorBar();
     this.title.textContent = title;
     this.subtitle.textContent = t('ui.subtitle', { paradigm: t(`paradigm.${spec.paradigm.primary}`), language: t(`language.${spec.language}`), loc: spec.stats.loc.code });
     this.gradeNote.textContent = t('ui.grade.auto', { score: spec.total.toFixed(1) });
@@ -614,8 +817,8 @@ export class Inspector {
     }
     this.renderDimStrip(spec);
     this.renderGutter();
-    this.decorateChips();
-    this.renderFixTray();
+    this.renderChips();
+    if (this.route === 'academy') this.renderAcademyBar();
     this.renderPartLinkBar();
     this.because.hidden = true;
   }
@@ -628,64 +831,9 @@ export class Inspector {
     }).join('');
   }
 
-  private renderFixTray(): void {
-    const spec = this.spec;
-    if (!spec) {
-      this.fixTray.hidden = true;
-      return;
-    }
-    const diag = diagnoseFlight(spec, { crashed: spec.total < 50, gatesPassed: 0 });
-    const count = diag.fixes.length;
-    if (count === 0) {
-      this.fixTray.innerHTML = `<div class="fix-tray-head ok">
-        <span>✨ ${esc(t('ui.fixTray.clean'))}</span>
-        <button type="button" class="fix-launch-btn" data-act="quick-launch">▶ ${esc(t('game.start'))}</button>
-      </div>`;
-      this.fixTray.hidden = false;
-      return;
-    }
-    const list = this.fixOpen
-      ? `<ul class="fix-tray-list">${diag.fixes
-          .map(
-            (f) => `<li class="fix-row sev-${f.severity}" data-fix-ln="${f.line}">
-              <div class="fix-row-top">
-                <span class="fix-row-title"><b>${esc(t(f.titleKey))}</b>${f.count > 1 ? ` <i>×${f.count}</i>` : ''}</span>
-                <span class="fix-row-ln">L${f.line}</span>
-              </div>
-              <div class="fix-row-tip">${fmtTip(t(f.tipKey))}</div>
-            </li>`,
-          )
-          .join('')}</ul>`
-      : '';
-    this.fixTray.innerHTML = `<button type="button" class="fix-tray-head" data-act="toggle-fix" aria-expanded="${this.fixOpen}">
-      <span>🔧 ${esc(t('ui.fixTray.title', { count }))}</span>
-      <span class="fix-tray-score">${esc(t('ui.fixTray.score', { score: spec.total.toFixed(1) }))} <em>${this.fixOpen ? '▾' : '▸'}</em></span>
-    </button>${list}`;
-    this.fixTray.hidden = false;
-  }
-
-  private decorateChips(): void {
-    const spec = this.spec;
-    if (!spec) return;
-    for (const card of this.chips.querySelectorAll<HTMLElement>('[data-m]')) {
-      const m = card.dataset.m as DnaModule;
-      const e = explainModule(spec, m);
-      const variant = variantLabel(m, e.variant, spec);
-      card.title = t('ui.chip.title', { module: t(`module.${m}.name`), variant });
-      const vEl = card.querySelector<HTMLElement>(`[data-var="${m}"]`);
-      if (vEl) vEl.textContent = variant;
-    }
-  }
-
-  private syncChipSelection(): void {
-    for (const card of this.chips.querySelectorAll<HTMLElement>('[data-m]')) {
-      card.classList.toggle('active', card.dataset.m === this.selected);
-    }
-  }
-
   select(m: DnaModule | null): void {
     this.selected = m;
-    this.syncChipSelection();
+    this.renderChips();
   }
 
   hoverChip(m: DnaModule | null): void {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { pseudoToPython, pythonToPseudo } from '../src/analysis/index';
 import { resolveDefaults, resolveRoute } from '../src/app/defaults';
-import { getMission, MISSIONS } from '../src/missions/index';
-import { getPreset } from '../src/presets/index';
+import { getMission, MAX_MISSION_ASSISTS, MISSIONS } from '../src/missions/index';
+import { getPreset, PRESETS } from '../src/presets/index';
 import {
   ACHIEVEMENTS,
   ALL_COLLECTIBLES,
@@ -15,7 +16,7 @@ import { simulateFlight } from '../src/sim/index';
 import { buildSpec, buildSpecWithFacts } from '../src/spec/index';
 import { buildShowroomSpec, SHOWROOM_SKINS, skinUnlockProgress } from '../src/spec/showroom';
 
-describe('Flight Academy 6-stage campaign', () => {
+describe('Flight Academy 6-stage campaign & 3-step Auto-Fix Assist', () => {
   it('exposes 6 ordered Python missions resolvable by step or id', () => {
     expect(MISSIONS.map((m) => m.step)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(getMission(1)?.id).toBe('m1-iron-anchors');
@@ -24,7 +25,7 @@ describe('Flight Academy 6-stage campaign', () => {
   });
 
   it.each(MISSIONS.map((m) => [m.step, m.id, m] as const))(
-    'Stage %i (%s): starter earns 0 stars, anti-cheat blocks empty/dummy code, reference solution earns 3★',
+    'Stage %i (%s): starter fails gate(s), 3 progressive rescueSteps monotonically upgrade & earn 3★',
     (_step, _id, mission) => {
       // 1. Starter code must NOT pass on its own (0 stars), must NEVER pass all 5 gates, and Stage 6 must crash outright!
       const starter = buildSpecWithFacts(mission.starterCode, { language: mission.language });
@@ -49,7 +50,25 @@ describe('Flight Academy 6-stage campaign', () => {
         expect(chEval.stars).toBe(0);
       }
 
-      // 3. Reference solution must pass every pre-flight check, beat the starter distance, and earn 3★!
+      // 3. Progressive 3-charge Auto-Fix Assist (`rescueSteps[0..2]`): each step strictly improves score!
+      expect(mission.rescueSteps).toHaveLength(MAX_MISSION_ASSISTS);
+      expect(mission.rescueSteps[2]).toBe(mission.solutionCode);
+
+      let prevTotal = starter.spec.total;
+      mission.rescueSteps.forEach((stepCode, idx) => {
+        const st = buildSpecWithFacts(stepCode, { language: mission.language });
+        const tr = simulateFlight(st.spec);
+        expect(st.facts.syntax.ok).toBe(true);
+        expect(st.spec.total).toBeGreaterThan(prevTotal);
+        prevTotal = st.spec.total;
+        if (idx === 1) {
+          // By charge 2/3, the glider clears all 5 wind-tunnel gates without crashing!
+          expect(tr.crashed).toBe(false);
+          expect(tr.gatesPassed).toBe(5);
+        }
+      });
+
+      // 4. Reference solution (rescueSteps[2]) passes every pre-flight check, beats starter distance, and earns 3★!
       const sol = buildSpecWithFacts(mission.solutionCode, { language: mission.language });
       const solTrack = simulateFlight(sol.spec);
       const solEval = mission.evaluate(mission.solutionCode, sol.facts, sol.spec, solTrack);
@@ -62,14 +81,68 @@ describe('Flight Academy 6-stage campaign', () => {
   );
 });
 
-describe('Hangar progression & dual-route defaults', () => {
-  it('tracks 23 collectible blueprints, 8 achievements, mission stars, and pilot rank upgrades', () => {
+describe('Classroom 1:1 Chinese Pseudocode <-> Python bridge', () => {
+  const pythonCorpus: [string, string][] = [
+    ...MISSIONS.flatMap((m) => [
+      [`${m.id}:starter`, m.starterCode] as [string, string],
+      [`${m.id}:step1`, m.rescueSteps[0]] as [string, string],
+      [`${m.id}:step2`, m.rescueSteps[1]] as [string, string],
+      [`${m.id}:solution`, m.solutionCode] as [string, string],
+    ]),
+    ...PRESETS.filter((p) => p.language === 'python').map((p) => [`preset:${p.id}`, p.code] as [string, string]),
+  ];
+
+  it.each(pythonCorpus)('1:1 line-preserving roundtrip & identical DNA spec for %s', (_label, pyCode) => {
+    const pseudo = pythonToPseudo(pyCode);
+    expect(pseudo.split('\n').length).toBe(pyCode.split('\n').length);
+    expect(/[\u4e00-\u9fff]/.test(pseudo)).toBe(true);
+
+    const back = pseudoToPython(pseudo);
+    expect(back).toBe(pyCode);
+
+    const s1 = buildSpec(pyCode, { language: 'python' });
+    const s2 = buildSpec(back, { language: 'python' });
+    expect(s2.grade).toBe(s1.grade);
+    expect(s2.total).toBe(s1.total);
+    expect(s2.findings.map((f) => `${f.ruleId}@${f.line}`)).toEqual(s1.findings.map((f) => `${f.ruleId}@${f.line}`));
+  });
+
+  it('gracefully normalizes student edits mixing Chinese pseudocode, fullwidth colons, and Python', () => {
+    const studentEdit = [
+      '定义函数 check_score(score)：',
+      '    如果 score 不是 空值 且 score >= 60：',
+      '        输出("pass", score)',
+      '        返回 真',
+      '    return 假',
+      '',
+    ].join('\n');
+    const py = pseudoToPython(studentEdit);
+    expect(py).toBe(
+      [
+        'def check_score(score):',
+        '    if score is not None and score >= 60:',
+        '        print("pass", score)',
+        '        return True',
+        '    return False',
+        '',
+      ].join('\n'),
+    );
+    const { facts } = buildSpecWithFacts(py, { language: 'python' });
+    expect(facts.syntax.ok).toBe(true);
+    expect(facts.functions[0]?.name).toBe('check_score');
+  });
+});
+
+describe('Hangar progression, assist quota & dual-route defaults', () => {
+  it('tracks 23 collectible blueprints, 8 achievements, mission stars, assist quotas, and pilot rank upgrades', () => {
     expect(ALL_COLLECTIBLES).toHaveLength(23);
     expect(ACHIEVEMENTS).toHaveLength(8);
 
     const st = emptyProgress();
     expect(rankOf(st).id).toBe('novice');
+    expect(st.missionAssistsUsed).toEqual({});
 
+    st.missionAssistsUsed['m1-iron-anchors'] = 2;
     const royal = buildSpec(getPreset('royal-oop')!.code, { language: 'python' });
     const d1 = recordEvent(st, {
       spec: royal,
@@ -82,9 +155,9 @@ describe('Hangar progression & dual-route defaults', () => {
     expect(totalStarsOf(st)).toBe(3);
     expect(rankOf(st).id).not.toBe('novice');
 
-    // Round-trip JSON + resilient malformed parsing
-    const restored = parseProgress(JSON.stringify(st));
-    expect(restored).toEqual(st);
+    // Round-trip JSON + clamp assist quota + resilient malformed parsing
+    const restored = parseProgress(JSON.stringify({ ...st, missionAssistsUsed: { 'm1-iron-anchors': 2, 'm2-tail-rudder': 99 } }));
+    expect(restored.missionAssistsUsed).toEqual({ 'm1-iron-anchors': 2, 'm2-tail-rudder': 3 });
     expect(parseProgress('{broken json')).toEqual(emptyProgress());
   });
 

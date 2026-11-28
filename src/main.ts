@@ -10,7 +10,7 @@ import { FlightSynth } from './audio/flightSynth';
 import { buildFoldSvg } from './export/foldSvg';
 import { getLang, onLangChange, setLang, t, translate, type Lang } from './i18n/index';
 import type { ImportedFile } from './import/github';
-import { getMission, MISSIONS, type MissionDef } from './missions/index';
+import { getMission, MAX_MISSION_ASSISTS, MISSIONS, type MissionDef } from './missions/index';
 import { getPreset, PRESETS } from './presets/index';
 import {
   ALL_COLLECTIBLES,
@@ -183,13 +183,9 @@ const hud = new Hud($('telemetry'), $('labels'), $('hover-tag'));
 
 const widget = new WidgetController({
   onResize: () => stage?.resize(),
-  onStartFly: () => {
-    if (flight.mode === 'workbench') launchOwn();
-  },
-  onToggleExplode: () => setExplode(!state.explode),
-  onOpenCodex: (m, rect) => {
-    if (!state.spec) return;
-    popover.show(m, state.spec, rect, moduleLines(state.spec, m, state.facts).lines);
+  onUpgrade: () => {
+    assembler?.playUpgrade();
+    synth.chime();
   },
 });
 
@@ -211,53 +207,58 @@ const screens = new GameScreens({
   onGoCraftSkin: () => setScreen('studio'),
 });
 
-const inspector = new Inspector($('inspector'), {
-  onPreset: (id) => loadPreset(id),
-  onCode: (code) => {
-    if (code === state.code) return;
-    if (state.route === 'academy' && activeMission) {
-      missionDrafts[activeMission.id] = code;
-      saveDrafts();
-    } else {
-      const same = PRESETS.find((p) => p.code === code);
-      state.presetId = same && !state.fileName ? same.id : null;
-      inspector.setPresetActive(state.presetId);
-    }
-    rebuild(code, true);
+const inspector = new Inspector(
+  $('inspector'),
+  {
+    onPreset: (id) => loadPreset(id),
+    onCode: (code) => {
+      if (code === state.code) return;
+      if (state.route === 'academy' && activeMission) {
+        missionDrafts[activeMission.id] = code;
+        saveDrafts();
+      } else {
+        const same = PRESETS.find((p) => p.code === code);
+        state.presetId = same && !state.fileName ? same.id : null;
+        inspector.setPresetActive(state.presetId);
+      }
+      rebuild(code, true);
+    },
+    onSelectModule: (m) => {
+      if (flight.mode !== 'workbench') return;
+      selectModule(m);
+    },
+    onOpenCodex: (m, rect) => {
+      if (flight.mode !== 'workbench' || !state.spec) return;
+      selectModule(m);
+      hud.showTag(null, 0, 0);
+      popover.show(m, state.spec, rect, moduleLines(state.spec, m, state.facts).lines);
+    },
+    onChipHover: (m) => {
+      if (flight.mode !== 'workbench') return;
+      hoverModule(m, 'chip');
+    },
+    onCursorLine: (line) => {
+      const spec = state.spec;
+      if (!spec || flight.mode !== 'workbench') return;
+      for (const m of modulesAtLine(spec, line)) assembler?.pulse(m);
+    },
+    onQuickLaunch: () => {
+      if (flight.mode === 'workbench') launchOwn();
+    },
+    onOpenImport: () => importModal.open(),
+    onOpenMap: () => setScreen('map'),
+    onCaptureGhost: () => captureGhost(),
+    onSelectMission: (step) => loadMission(step),
+    onResetMission: () => {
+      if (!activeMission) return;
+      loadMission(activeMission.step, true);
+      showToast(t('mission.ui.resetDone'), 1800);
+    },
+    onAssistMission: () => applyMissionAssist(),
+    onToggleUnlockAll: () => toggleTeacherUnlock(),
   },
-  onSelectModule: (m) => {
-    if (flight.mode !== 'workbench') return;
-    selectModule(m);
-  },
-  onOpenCodex: (m, rect) => {
-    if (flight.mode !== 'workbench' || !state.spec) return;
-    selectModule(m);
-    hud.showTag(null, 0, 0);
-    popover.show(m, state.spec, rect, moduleLines(state.spec, m, state.facts).lines);
-  },
-  onChipHover: (m) => {
-    if (flight.mode !== 'workbench') return;
-    hoverModule(m, 'chip');
-  },
-  onCursorLine: (line) => {
-    const spec = state.spec;
-    if (!spec || flight.mode !== 'workbench') return;
-    for (const m of modulesAtLine(spec, line)) assembler?.pulse(m);
-  },
-  onQuickLaunch: () => {
-    if (flight.mode === 'workbench') launchOwn();
-  },
-  onOpenImport: () => importModal.open(),
-  onOpenMap: () => setScreen('map'),
-  onCaptureGhost: () => captureGhost(),
-  onSelectMission: (step) => loadMission(step),
-  onResetMission: () => {
-    if (!activeMission) return;
-    loadMission(activeMission.step, true);
-    showToast(t('mission.ui.resetDone'), 1800);
-  },
-  onToggleUnlockAll: () => toggleTeacherUnlock(),
-});
+  defaults.mode === 'classroom' ? 'pseudo' : 'code',
+);
 
 const popover = new ModulePopover({
   onLoadExample: (example, variantName) => {
@@ -405,20 +406,25 @@ function syncScreenDom(): void {
 function syncStageViewport(): void {
   if (!stage) return;
   if (flight.mode !== 'workbench') {
+    if (course) course.group.visible = true;
     stage.setWidgetMode(false);
     stage.setLeftInset(0);
     return;
   }
   if (state.screen === 'studio') {
+    if (course) course.group.visible = false;
     stage.setLeftInset(0);
     stage.setWidgetMode(true);
   } else if (state.screen === 'lobby') {
+    if (course) course.group.visible = true;
     stage.setWidgetMode(false);
     stage.setLeftInset(LOBBY_INSET);
   } else if (state.screen === 'showroom') {
+    if (course) course.group.visible = true;
     stage.setWidgetMode(false);
     stage.setLeftInset(SHOWROOM_INSET);
   } else {
+    if (course) course.group.visible = false;
     stage.setWidgetMode(false);
     stage.setLeftInset(0);
   }
@@ -472,7 +478,31 @@ function titleFor(): string {
 const MUTE_DIRECTIVE = /^\s*(#|\/\/)\s*@glider\b[^\n]*\bmute\b/im;
 let labelCache = new Map<DnaModule, ReturnType<LabelText>>();
 
-function rebuild(code: string, fromUserEdit = false): void {
+function applyMissionAssist(): void {
+  if (state.route !== 'academy' || !activeMission || flight.mode !== 'workbench') return;
+  const m = activeMission;
+  const used = progress.missionAssistsUsed[m.id] ?? 0;
+  if (used >= MAX_MISSION_ASSISTS) {
+    showToast(t('mission.ui.assistEmpty'), 2000);
+    return;
+  }
+  let stepIdx = Math.min(used, m.rescueSteps.length - 1);
+  while (stepIdx < m.rescueSteps.length - 1 && m.rescueSteps[stepIdx] === state.code) {
+    stepIdx++;
+  }
+  const nextCode = m.rescueSteps[stepIdx]!;
+  const nextUsed = Math.min(MAX_MISSION_ASSISTS, Math.max(used + 1, stepIdx + 1));
+  progress.missionAssistsUsed[m.id] = nextUsed;
+  saveProgress();
+  missionDrafts[m.id] = nextCode;
+  saveDrafts();
+  inspector.setCode(nextCode, m.language);
+  rebuild(nextCode, true, true);
+  const left = Math.max(0, MAX_MISSION_ASSISTS - nextUsed);
+  showToast(t('mission.ui.assistApplied', { step: stepIdx + 1, total: MAX_MISSION_ASSISTS, left }), 2800);
+}
+
+function rebuild(code: string, fromUserEdit = false, forceCeremony = false): void {
   const prevHash = state.spec?.sourceHash;
   const { spec: rawSpec, facts } = buildSpecWithFacts(code, { language: state.language });
   const spec: OrigamiChimeraSpec = { ...rawSpec, appearance: rawSpec.base };
@@ -501,7 +531,7 @@ function rebuild(code: string, fromUserEdit = false): void {
   syncAudioHud();
   if (prevHash && prevHash !== spec.sourceHash) {
     synth.rustle();
-    if (fromUserEdit) widget.notifyEdit(spec);
+    if (fromUserEdit) widget.notifyEdit(spec, forceCeremony);
     else widget.resetBaseline(spec);
   } else if (!prevHash) {
     widget.resetBaseline(spec);
@@ -998,6 +1028,10 @@ $('result').addEventListener('click', (e) => {
   flight.originScreen = 'studio';
   returnToWorkbench(true);
   setScreen('studio');
+  if (state.spec) {
+    const mod = modulesAtLine(state.spec, line)[0] ?? 'hardware';
+    selectModule(mod);
+  }
   inspector.openFixWorkspace(line);
 });
 $('code-tab').addEventListener('click', () => returnToWorkbench());
@@ -1172,6 +1206,9 @@ if (autoLaunch) launch();
   progress: () => progress,
   setRoute,
   loadMission,
+  applyMissionAssist,
+  setCodeView: (v: 'pseudo' | 'code') => inspector.setCodeView(v),
+  codeView: () => inspector.activeCodeView,
   selectModule,
   openHangar: () => hangarModal.open(),
   setCode: (code: string) => {

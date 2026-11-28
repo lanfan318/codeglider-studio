@@ -6,6 +6,7 @@ import type { CodeFacts, Language } from './types';
 export type * from './types';
 export { fnv1a, fnv1aHex, mulberry32 } from './hash';
 export { nameStyle } from './common';
+export { pythonToPseudo, pseudoToPython } from './pseudocode';
 
 /** A `# @glider ...` or `// @glider ...` line. It must occupy a whole line. */
 export const DIRECTIVE_LINE = /^\s*(?:#|\/\/)\s*@glider\b/;

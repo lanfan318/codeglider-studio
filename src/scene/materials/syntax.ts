@@ -17,12 +17,14 @@ const JS_KW = new Set(
 );
 const TYPES = new Set('int str float list dict bool tuple set bytes number string boolean Promise any unknown never Array Record Map Set object bigint symbol Optional Iterable'.split(' '));
 const SELF = new Set(['self', 'cls', 'this', 'super']);
-const DEF_INTRO = new Set(['def', 'class', 'function', 'interface', 'type', 'enum']);
+const DEF_INTRO = new Set(['def', 'class', 'function', 'interface', 'type', 'enum', '定义函数', '异步定义函数', '定义类']);
+const PSEUDO_KW_RE =
+  /^(异步定义函数|定义函数|定义类|程序主入口|通配符导入|全部内容|声明全局变量|声明外层变量|捕获所有异常|跳过本次继续|忽略跳过|跳出循环|否则如果|尝试执行|最终执行|捕获异常|断言验证|抛出异常|导入模块|危险求值|中的每个|不属于|死循环|不是|遍历|如果|否则|返回|记为|输出|空值|从|导入|当|时|且|或|非|是|真|假)/;
 
 export const TAB = '    ';
 
 /** Highlights a whole source; returns one segment list per line. */
-export function highlight(source: string, language: Language): Segment[][] {
+export function highlight(source: string, language: Language, isPseudo = false): Segment[][] {
   const py = language === 'python';
   const kw = py ? PY_KW : JS_KW;
   const lines = source.replace(/\t/g, TAB).split('\n');
@@ -95,11 +97,23 @@ export function highlight(source: string, language: Language): Segment[][] {
         continue;
       }
       // Decorators.
-      if (c === '@' && /[A-Za-z_]/.test(line[i + 1] ?? '')) {
-        const m = /^@[\w.]+/.exec(rest)!;
+      if (c === '@' && /[A-Za-z_\u4e00-\u9fff]/.test(line[i + 1] ?? '')) {
+        const m = /^@[\w.\u4e00-\u9fff]+/.exec(rest)!;
         push(m[0], 'dec');
         i += m[0].length;
         continue;
+      }
+      // Classroom Chinese pseudocode keywords.
+      if (isPseudo && /[\u4e00-\u9fff]/.test(c)) {
+        const pm = PSEUDO_KW_RE.exec(rest);
+        if (pm) {
+          const w = pm[0];
+          const kind: TokenKind = w === '输出' || w === '危险求值' ? 'fn' : 'kw';
+          push(w, kind);
+          prevWord = w;
+          i += w.length;
+          continue;
+        }
       }
       // Numbers.
       if (/[0-9]/.test(c) && !/[\w]/.test(line[i - 1] ?? '')) {

@@ -452,10 +452,10 @@
   "guide.j.stack": "6 种技术缝成一个生物：纯 TS 静态分析器、参数化折纸几何、程序化纸张与墨迹、确定性飞行模拟、Web Audio 合成器和可打印折纸图生成器。",
   "guide.j.honesty": "100% 代码驱动原则：每个模块、纸张、回形针和尾迹完全由真实代码决定，取消手动换皮。点击任意部件即可查看成型原因与代码解锁图鉴。",
   "guide.j.kiro": "我们如何使用 Kiro",
-  "guide.j.specs": "Specs：.kiro/specs 下 4 份规格（DNA 引擎、折纸拼装、风洞与合成器、工作室界面与双语）驱动了每个任务。",
+  "guide.j.specs": "Specs：.kiro/specs 下 5 份规格（DNA 引擎、折纸拼装、风洞与合成器、工作室双语、闯关伪代码与进化系统）驱动了全部开发。",
   "guide.j.steering": "Steering：6 份文件（产品、技术、结构、评分规则、视觉护栏、双语词表）。",
   "guide.j.hooks": "Hooks：golden 规格同步、中英键对齐，以及一键演示就绪检查。",
-  "guide.j.mcp": "MCP：自研 codeglider-dna 服务和浏览器跑同一套引擎（analyze_code、spec_from_code、diff_specs、explain_module）。",
+  "guide.j.mcp": "MCP：自研 codeglider-dna 服务与浏览器共享纯 TS 引擎（analyze_code、spec_from_code、diff_specs、explain_module、pseudocode_bridge）。",
   "guide.j.try": "60 秒体验",
   "guide.j.try.1": "悬停主翼：代码卡里对应的行会亮起来。",
   "guide.j.try.2": "点击任意 3D 部件或 DNA 芯片打开代码解锁图鉴：查看触发条件、跳转代码行，或一键载入能解锁其他形态的真实示例代码。",
@@ -665,5 +665,26 @@
   "showroom.skin.aegis.unlock": "用提前返回将嵌套压在 ≤ 3 层，捕获具体 `ValueError` 并记录日志，补齐文档与类型注解。",
   "showroom.skin.chaos.name": "混沌涂鸦残翼",
   "showroom.skin.chaos.tag": "揉皱的方格作业草稿纸挂满红笔圈改、回形针铁锚与故障黑烟，冲出导轨 28 米即失速坠毁！",
-  "showroom.skin.chaos.unlock": "反面警示教材！当代码堆满深层套娃、`eval()`、`while True`、覆盖内置名与裸 `except: pass` 时就会变成它。"
+  "showroom.skin.chaos.unlock": "反面警示教材！当代码堆满深层套娃、`eval()`、`while True`、覆盖内置名与裸 `except: pass` 时就会变成它。",
+
+  "editor.viewLabel": "代码展示形式切换",
+  "editor.view.pseudo": "伪代码（易懂）",
+  "editor.view.python": "Python 源码",
+  "editor.note.pseudo": "课堂中文伪代码（行号 1:1 对应，可直接编辑或随时切换 Python）",
+  "editor.note.python": "标准 Python 源码模式（修改后右上角纸飞机实时重折升级）",
+
+  "module.status.ok": "✓ 达标",
+  "module.status.issues": "⚠ {n} 处问题",
+  "module.status.tips": "⚡ {n} 项优化",
+  "module.status.crash": "⚠ 失速风险",
+  "module.status.gatesMiss": "⚡ 差 {n} 扇门",
+  "module.drawer.clean": "该部位代码规范完全达标！点击右上 📖 可查看更高阶折纸形态配方。",
+
+  "mission.ui.assistBtn": "求助：自动改一步代码",
+  "mission.ui.assistEmpty": "本关求助次数已用完",
+  "mission.ui.assistSolved": "已达 3★ 满星代码",
+  "mission.ui.assistTip": "点击自动帮你修改一步关键代码（每关限用 3 次）",
+  "mission.ui.assistApplied": "🪄 已自动修改第 {step}/{total} 步代码（本关剩余 {left} 次求助）",
+
+  "upgrade.bannerTitle": "座驾进化升级 UPGRADE!"
 }

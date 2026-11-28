@@ -7,25 +7,15 @@
     <title>CodeGlider Studio</title>
   </head>
   <body data-theme="atelier" data-screen="lobby" data-flight="workbench">
-    <!-- Single WebGL stage that morphs between full-screen (Lobby / Showroom / Wind-Tunnel Flight) and Top-Right Floating Widget (Code Studio) -->
+    <!-- Single WebGL stage: full-screen in Lobby / Showroom / Flight, and frameless alpha-transparent 3D paper plane in Code Studio top-right -->
     <div id="stage-shell" class="stage-shell">
       <div id="stage" class="stage" aria-label="3D origami glider"></div>
       <div id="widget-chrome" class="widget-chrome">
-        <div class="wg-bar wg-drag" data-i18n-title="widget.dragTip" title="Drag to move · Double-click to snap back">
-          <span class="wg-title">⠿ <b data-i18n="widget.title">Live 3D Glider</b></span>
-          <div class="wg-btns">
-            <button type="button" class="wg-btn" data-wact="explode" data-i18n="ui.explode" data-i18n-title="ui.explode.title">Explode (E)</button>
-            <button type="button" class="wg-btn" data-wact="reset-size" data-i18n-title="widget.resetTip" title="Reset widget size &amp; position">⊡</button>
-            <button type="button" class="wg-btn primary" data-wact="fly">▶ <span data-i18n="game.start">Start</span></button>
-          </div>
-        </div>
-        <div id="widget-part" class="wg-part" hidden></div>
-        <div id="widget-diff" class="wg-diff" hidden></div>
-        <div class="wg-hint" data-i18n="widget.clickHint">Click Nose / Wings / Tail to highlight code · Drag border to resize</div>
+        <div id="widget-diff" class="wg-upgrade-fx" hidden></div>
       </div>
       <div class="wg-resizer wg-r-left" data-resize="left" data-i18n-title="widget.resizeTip" title="Drag border to resize"></div>
       <div class="wg-resizer wg-r-bottom" data-resize="bottom" data-i18n-title="widget.resizeTip" title="Drag border to resize"></div>
-      <div class="wg-resizer wg-r-corner" data-resize="corner" data-i18n-title="widget.resizeTip" title="Drag corner to resize"><i>↙</i></div>
+      <div class="wg-resizer wg-r-corner" data-resize="corner" data-i18n-title="widget.resizeTip" title="Drag corner to resize"></div>
     </div>
 
     <div class="vignette" aria-hidden="true"></div>
@@ -117,6 +107,7 @@
         <div id="ide-sash" class="ide-sash" role="separator" aria-orientation="vertical" data-i18n-title="studio.sashTip" title="Drag border to resize sidebar"></div>
 
         <main class="ide-main">
+          <div id="editor-bar" class="editor-bar"></div>
           <div id="part-link-bar" class="part-link-bar" hidden></div>
           <div class="editor">
             <div id="code-gutter" class="code-gutter" aria-hidden="true"></div>

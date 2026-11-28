@@ -268,6 +268,24 @@ export class Assembler {
     return this.exploded;
   }
 
+  private upgradeElapsed = -1;
+  private static readonly UPGRADE_DUR = 0.95;
+
+  /** Celebratory 3D Upgrade Ceremony: 360° smoothstep barrel-roll + lift arc + radial golden spark burst! */
+  playUpgrade(): void {
+    if (this.opts.freeze || this.flying) return;
+    this.upgradeElapsed = 0;
+    const tNow = this.time;
+    const primary = this.theme === 'monument' ? '#1fb58f' : '#ffd86b';
+    const secondary = this.theme === 'monument' ? '#f6b94d' : '#7fe7ff';
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const from = new Vector3(Math.cos(a) * 0.07, 0.01, Math.sin(a) * 0.07 - 0.04);
+      const to = new Vector3(Math.cos(a) * 0.42, 0.06 + (i % 2) * 0.05, Math.sin(a) * 0.42 - 0.04);
+      this.stage.arcs.spawn(from, to, i % 2 === 0 ? primary : secondary, tNow, 9000 + i, 0.0055);
+    }
+  }
+
   // ------------------------------------------------------------------ update from spec
 
   update(spec: OrigamiChimeraSpec, code: string, title: string, silent = false): void {
@@ -727,11 +745,30 @@ export class Assembler {
       this.applyHighlight();
     }
     const still = this.opts.freeze;
-    // Idle hover pose (the flight controller owns the anchor pose while flying).
+    // Idle hover pose + optional 360° celebratory Upgrade Ceremony (the flight controller owns the anchor pose while flying).
     const motion = still || this.opts.reducedMotion || this.flying ? 0 : 1;
-    const bob = 0.012 * Math.sin(t * 1.1) * motion;
+    let upLift = 0;
+    let upRoll = 0;
+    let upPitch = 0;
+    if (this.upgradeElapsed >= 0) {
+      this.upgradeElapsed += Math.min(dt, 1 / 20);
+      const u = Math.min(1, this.upgradeElapsed / Assembler.UPGRADE_DUR);
+      if (u >= 1 || this.flying || still) {
+        this.upgradeElapsed = -1;
+      } else if (!this.opts.reducedMotion) {
+        const ease = u * u * (3 - 2 * u);
+        upRoll = ease * Math.PI * 2;
+        upLift = Math.sin(u * Math.PI) * 0.085;
+        upPitch = Math.sin(u * Math.PI * 2) * 0.08;
+      }
+    }
+    const bob = 0.012 * Math.sin(t * 1.1) * motion + upLift;
     this.root.position.set(0, bob, 0);
-    this.root.rotation.set(0.02 * Math.sin(t * 0.6) * motion, this.flying ? 0 : 0.1 + 0.16 * Math.sin(t * 0.22) * motion, 0.03 * Math.sin(t * 0.7) * motion);
+    this.root.rotation.set(
+      0.02 * Math.sin(t * 0.6) * motion + upPitch,
+      this.flying ? 0 : 0.1 + 0.16 * Math.sin(t * 0.22) * motion,
+      0.03 * Math.sin(t * 0.7) * motion + upRoll,
+    );
     if (!this.flying) this.stage.followShadow(0, -0.08, this.root.rotation.y, bob);
     // The workbench trail preview points straight at the chase camera; the flight course draws its own trail.
     this.fx.group.visible = !this.flying;

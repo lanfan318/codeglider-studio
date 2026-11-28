@@ -370,7 +370,7 @@ export class Stage {
   ) {
     this.quality = opts.quality;
     this.frozen = opts.freeze;
-    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: opts.freeze });
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: opts.freeze });
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.outputColorSpace = SRGBColorSpace;
@@ -741,7 +741,22 @@ export class Stage {
     this.monumentProps.visible = id === 'monument';
     (this.shadow.material as MeshBasicMaterial).opacity = id === 'monument' ? 0.4 : 0.75;
     (this.shadow.material as MeshBasicMaterial).color.set(id === 'monument' ? '#4a3a5a' : '#05070c');
+    this.syncEnvVisibility();
     this.applyBloom();
+  }
+
+  /** Hides skybox, floor, grid, motes, shadow, and launch plinth/rail when floating as a frameless 3D glider in Code Studio. */
+  private syncEnvVisibility(): void {
+    const w = this.widgetMode;
+    const id = this.theme.id;
+    this.sky.visible = !w;
+    this.floor.visible = !w;
+    this.grid.visible = !w && id === 'monument';
+    this.motes.visible = !w;
+    this.shadow.visible = !w;
+    this.atelierProps.visible = !w && id === 'atelier';
+    this.monumentProps.visible = !w && id === 'monument';
+    this.scene.fog = w ? null : new FogExp2(this.theme.fog.color, this.theme.fog.density);
   }
 
   /** Draws the glider silhouette (XZ projection of its triangles) into the contact-shadow texture. */
@@ -813,10 +828,11 @@ export class Stage {
     this.resize();
   }
 
-  /** Tightens framing and centers projection when docked inside the top-right floating 3D glider widget. */
+  /** Tightens framing and renders on a 100% transparent backdrop when floating in the top-right of Code Studio. */
   setWidgetMode(on: boolean): void {
     this.widgetMode = on;
-    const baseZoom = on ? 0.88 : 1;
+    this.syncEnvVisibility();
+    const baseZoom = on ? 0.64 : 1;
     this.zoomTarget = this.exploded ? baseZoom * EXPLODE_PULLBACK : baseZoom;
     this.resize();
   }
@@ -828,7 +844,7 @@ export class Stage {
   /** Exploded view framing: ~38 % camera pullback plus a slightly wider FOV (eased). */
   setExploded(on: boolean): void {
     this.exploded = on;
-    const baseZoom = this.widgetMode ? 0.88 : 1;
+    const baseZoom = this.widgetMode ? 0.64 : 1;
     this.zoomTarget = on ? baseZoom * EXPLODE_PULLBACK : baseZoom;
   }
 
@@ -1039,10 +1055,15 @@ export class Stage {
     }
     this.arcs.update(t, this.camera);
 
-    if (this.bloomComposer && this.finalComposer) {
+    if (this.widgetMode) {
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.render(this.scene, this.camera);
+    } else if (this.bloomComposer && this.finalComposer) {
+      this.renderer.setClearColor(0x000000, 1);
       this.renderBloom();
       this.finalComposer.render();
     } else {
+      this.renderer.setClearColor(0x000000, 1);
       this.renderer.render(this.scene, this.camera);
     }
   }

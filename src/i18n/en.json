@@ -452,10 +452,10 @@
   "guide.j.stack": "Six technologies in one creature: a pure-TS static analyzer, parametric origami geometry, procedural paper and ink, a deterministic flight sim, a Web Audio synth and a printable fold-pattern generator.",
   "guide.j.honesty": "100% code-driven truth: every module, paper stock, paperclip and trail is earned strictly from your code—no manual skin-swapping. Click any part to inspect why it morphed and open its Code Unlock Codex.",
   "guide.j.kiro": "How we used Kiro",
-  "guide.j.specs": "Specs: 4 spec folders in .kiro/specs (DNA engine, origami assembler, wind tunnel + synth, studio UI + i18n) drove every task.",
+  "guide.j.specs": "Specs: 5 spec folders in .kiro/specs (dna-engine, origami-assembler, wind-tunnel-flight-synth, studio-ui-themes-i18n, game-academy-pseudocode) drove every feature.",
   "guide.j.steering": "Steering: 6 files (product, tech, structure, scoring rubric, visual craft, i18n glossary).",
   "guide.j.hooks": "Hooks: golden-spec sync, EN/中 parity and a one-click demo-readiness gate.",
-  "guide.j.mcp": "MCP: our own codeglider-dna server runs the same engine as the browser (analyze_code, spec_from_code, diff_specs, explain_module).",
+  "guide.j.mcp": "MCP: our own codeglider-dna server runs the same engine as the browser (analyze_code, spec_from_code, diff_specs, explain_module, pseudocode_bridge).",
   "guide.j.try": "Try in 60 seconds",
   "guide.j.try.1": "Hover the wings: the owning lines light up in the code card.",
   "guide.j.try.2": "Click any 3D part or DNA chip to open its Code Unlock Codex: inspect exact rules, jump to lines, or load real example code.",
@@ -665,5 +665,26 @@
   "showroom.skin.aegis.unlock": "Keep nesting ≤ 3 with guard clauses, catch specific exceptions with `logging`, and add docstrings + type hints.",
   "showroom.skin.chaos.name": "Chaos Scrap Wreck",
   "showroom.skin.chaos.tag": "Crumpled homework scrap weighed down by red-pen marks, paperclips and black glitch smoke—crashes right out of the rail!",
-  "showroom.skin.chaos.unlock": "Anti-example! Triggered by deep nesting, `eval()`, `while True`, shadowed built-ins and bare `except: pass`."
+  "showroom.skin.chaos.unlock": "Anti-example! Triggered by deep nesting, `eval()`, `while True`, shadowed built-ins and bare `except: pass`.",
+
+  "editor.viewLabel": "Code display language",
+  "editor.view.pseudo": "Pseudocode",
+  "editor.view.python": "Python",
+  "editor.note.pseudo": "Readable Chinese pseudocode (1:1 line-synced — switch to Python anytime)",
+  "editor.note.python": "Standard Python source code (live 3D origami morph)",
+
+  "module.status.ok": "✓ Healthy",
+  "module.status.issues": "⚠ {n} issue(s)",
+  "module.status.tips": "⚡ {n} tip(s)",
+  "module.status.crash": "⚠ Crash Risk",
+  "module.status.gatesMiss": "⚡ {n} gate(s) low",
+  "module.drawer.clean": "All coding standards for this module are healthy! Click 📖 to inspect advanced variant recipes.",
+
+  "mission.ui.assistBtn": "Help: Auto-Fix Step",
+  "mission.ui.assistEmpty": "Auto-Fix Quota Used",
+  "mission.ui.assistSolved": "3★ Reference Reached",
+  "mission.ui.assistTip": "Automatically fixes one issue step in your code (limited to 3 uses per stage)",
+  "mission.ui.assistApplied": "🪄 Auto-fix step {step}/{total} applied ({left} help uses left)",
+
+  "upgrade.bannerTitle": "Glider Upgraded!"
 }

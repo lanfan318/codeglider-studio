@@ -344,26 +344,30 @@ export class GameScreens {
   }
 }
 
-// ------------------------------------------------------------------ Top-right floating 3D glider widget controller
+// ------------------------------------------------------------------ Top-right frameless floating 3D glider & Upgrade Ceremony controller
 
 export interface WidgetEvents {
   onResize(): void;
-  onStartFly(): void;
-  onToggleExplode(): void;
-  onOpenCodex(m: DnaModule, rect: DOMRect): void;
+  onUpgrade?(): void;
 }
+
+const GRADE_RANK: Record<string, number> = { F: 0, D: 1, C: 2, B: 3, A: 4, S: 5 };
+const NOSE_RANK: Record<string, number> = { crushed: 0, blunt: 1, ogive: 2, needle: 3 };
+const WING_RANK: Record<string, number> = { ragged_scrap: 0, fractal_batwing: 2, supersonic_dart: 2, royal_glider: 3 };
+const TAIL_RANK: Record<string, number> = { torn_tail: 0, single_fin: 1, vortex_canard: 2, twin_fin: 3 };
+const PAPER_RANK: Record<string, number> = { graph_scrap: 0, cobalt_blueprint: 2, obsidian_copper: 2, ivory_gold: 3 };
 
 export class WidgetController {
   private readonly shell: HTMLElement;
   private readonly diffEl: HTMLElement;
-  private readonly partPill: HTMLElement;
-  private width = 400;
-  private height = 264;
+  private width = 356;
+  private height = 248;
   private offsetX = 0;
   private offsetY = 0;
   private diffTimer = 0;
   private prevSnapshot: {
     grade: string;
+    total: number;
     nose: string;
     wings: string;
     tail: string;
@@ -377,27 +381,8 @@ export class WidgetController {
   constructor(private readonly ev: WidgetEvents) {
     this.shell = document.getElementById('stage-shell')!;
     this.diffEl = document.getElementById('widget-diff')!;
-    this.partPill = document.getElementById('widget-part')!;
     this.applyGeometry();
     this.bindResizeAndDrag();
-
-    document.getElementById('widget-chrome')!.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-wact]');
-      if (!b) return;
-      const act = b.dataset.wact;
-      if (act === 'fly') this.ev.onStartFly();
-      else if (act === 'explode') this.ev.onToggleExplode();
-      else if (act === 'reset-size') {
-        this.width = 400;
-        this.height = 264;
-        this.offsetX = 0;
-        this.offsetY = 0;
-        this.applyGeometry();
-        this.ev.onResize();
-      } else if (act === 'codex' && b.dataset.mod) {
-        this.ev.onOpenCodex(b.dataset.mod as DnaModule, b.getBoundingClientRect());
-      }
-    });
   }
 
   get size(): { width: number; height: number } {
@@ -411,67 +396,71 @@ export class WidgetController {
     this.shell.style.setProperty('--wg-dy', `${Math.round(this.offsetY)}px`);
   }
 
-  /** Shows selected 3D module badge directly inside the floating widget with a 1-click Codex trigger. */
-  setSelectedPart(m: DnaModule | null, spec: OrigamiChimeraSpec | null): void {
-    if (!m || !spec) {
-      this.partPill.hidden = true;
-      return;
-    }
-    const raw =
-      m === 'nose'
-        ? spec.base.nose.variant
-        : m === 'wings'
-          ? spec.base.wings.variant
-          : m === 'tail'
-            ? spec.base.tail.variant
-            : m === 'paper'
-              ? spec.base.paper.variant
-              : m === 'aeroFx'
-                ? spec.base.aeroFx.trailStyle
-                : 'hardware';
-    this.partPill.innerHTML = `
-      <span>🎯 <b>${esc(t(`module.${m}.name`))}</b> · ${esc(variantLabel(m, raw, spec))}</span>
-      <button type="button" class="wg-codex-btn" data-wact="codex" data-mod="${m}">📖 ${esc(t('studio.openCodex'))}</button>`;
-    this.partPill.hidden = false;
+  setSelectedPart(_m: DnaModule | null, _spec: OrigamiChimeraSpec | null): void {
+    // Kept clean & frameless: selected module details live directly inside the sidebar's expanded module card and part-link bar.
   }
 
-  /** Resets baseline snapshot when loading a brand-new file/stage so only real user edits trigger morph callouts. */
+  /** Resets baseline snapshot when loading a brand-new file/stage so only real edits/assists trigger the Upgrade Ceremony. */
   resetBaseline(spec: OrigamiChimeraSpec): void {
     this.prevSnapshot = this.snapOf(spec);
     this.diffEl.hidden = true;
   }
 
-  /** Compares new spec against previous edit and pops a vivid Evolution Callout right on the floating widget! */
-  notifyEdit(spec: OrigamiChimeraSpec): void {
+  /** Detects genuine module/gear/grade upgrades, fires the 3D Barrel-Roll Ceremony, and displays a transient Upgrade Emblem. */
+  notifyEdit(spec: OrigamiChimeraSpec, forceCeremony = false): void {
     const next = this.snapOf(spec);
     const prev = this.prevSnapshot;
     this.prevSnapshot = next;
     if (!prev) return;
-    const changes: string[] = [];
-    if (next.nose !== prev.nose) changes.push(`▲ ${t(`module.nose.${prev.nose}.name`)} → ${t(`module.nose.${next.nose}.name`)}`);
-    if (next.wings !== prev.wings) changes.push(`◢◣ ${t(`module.wings.${prev.wings}.name`)} → ${t(`module.wings.${next.wings}.name`)}`);
-    if (next.tail !== prev.tail) changes.push(`⟁ ${t(`module.tail.${prev.tail}.name`)} → ${t(`module.tail.${next.tail}.name`)}`);
-    if (next.paper !== prev.paper) changes.push(`▤ ${t(`module.paper.${prev.paper}.name`)} → ${t(`module.paper.${next.paper}.name`)}`);
-    if (next.clips < prev.clips) changes.push(`📎 −${prev.clips - next.clips} ${t('hardware.paperclip.label')}`);
-    else if (next.clips > prev.clips) changes.push(`📎 +${next.clips - prev.clips} ${t('hardware.paperclip.label')}`);
-    if (next.shield && !prev.shield) changes.push(`🛡 +${t('hardware.hex_shield.label')}`);
-    if (next.crest && !prev.crest) changes.push(`👑 +${t('hardware.gold_crest.label')}`);
-    if (next.pod && !prev.pod) changes.push(`🚀 +${t('hardware.fuel_pod.label')}`);
-    if (next.grade !== prev.grade) changes.push(`${prev.grade} → ${next.grade}`);
 
-    if (!changes.length) return;
-    this.diffEl.innerHTML = changes.slice(0, 3).map((c) => `<span>✨ ${esc(c)}</span>`).join('');
+    const upgrades: string[] = [];
+    if ((NOSE_RANK[next.nose] ?? 0) > (NOSE_RANK[prev.nose] ?? 0)) {
+      upgrades.push(`▲ ${t(`module.nose.${prev.nose}.name`)} ➔ ${t(`module.nose.${next.nose}.name`)}`);
+    }
+    if ((WING_RANK[next.wings] ?? 0) > (WING_RANK[prev.wings] ?? 0)) {
+      upgrades.push(`◢◣ ${t(`module.wings.${prev.wings}.name`)} ➔ ${t(`module.wings.${next.wings}.name`)}`);
+    }
+    if ((TAIL_RANK[next.tail] ?? 0) > (TAIL_RANK[prev.tail] ?? 0)) {
+      upgrades.push(`⟁ ${t(`module.tail.${prev.tail}.name`)} ➔ ${t(`module.tail.${next.tail}.name`)}`);
+    }
+    if ((PAPER_RANK[next.paper] ?? 0) > (PAPER_RANK[prev.paper] ?? 0)) {
+      upgrades.push(`▤ ${t(`module.paper.${prev.paper}.name`)} ➔ ${t(`module.paper.${next.paper}.name`)}`);
+    }
+    if (next.clips < prev.clips) {
+      upgrades.push(`📎 −${prev.clips - next.clips} ${t('hardware.paperclip.label')}`);
+    }
+    if (next.shield && !prev.shield) upgrades.push(`🛡 +${t('hardware.hex_shield.label')}`);
+    if (next.crest && !prev.crest) upgrades.push(`👑 +${t('hardware.gold_crest.label')}`);
+    if (next.pod && !prev.pod) upgrades.push(`🚀 +${t('hardware.fuel_pod.label')}`);
+    if ((GRADE_RANK[next.grade] ?? 0) > (GRADE_RANK[prev.grade] ?? 0)) {
+      upgrades.push(`🏆 ${prev.grade} ➔ ${next.grade}`);
+    }
+    if (!upgrades.length && forceCeremony && next.total > prev.total) {
+      upgrades.push(`✨ +${Math.max(1, Math.round(next.total - prev.total))} pts`);
+    }
+
+    if (!upgrades.length) return;
+    this.ev.onUpgrade?.();
+    this.diffEl.innerHTML = `
+      <div class="up-badge">
+        <span class="up-kicker">✨ ${esc(t('upgrade.bannerTitle'))}</span>
+        <div class="up-items">${upgrades.slice(0, 3).map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+      </div>`;
     this.diffEl.hidden = false;
+    this.diffEl.classList.remove('pop');
+    void this.diffEl.offsetWidth;
+    this.diffEl.classList.add('pop');
     window.clearTimeout(this.diffTimer);
     this.diffTimer = window.setTimeout(() => {
       this.diffEl.hidden = true;
-    }, 3800);
+    }, 3400);
   }
 
   private snapOf(spec: OrigamiChimeraSpec) {
     const hw = spec.base.hardware.items;
     return {
       grade: spec.grade,
+      total: spec.total,
       nose: spec.base.nose.variant,
       wings: spec.base.wings.variant,
       tail: spec.base.tail.variant,
@@ -484,7 +473,7 @@ export class WidgetController {
   }
 
   private bindResizeAndDrag(): void {
-    const startDrag = (e: PointerEvent, mode: 'left' | 'bottom' | 'corner' | 'move'): void => {
+    const startDrag = (e: PointerEvent, mode: 'left' | 'bottom' | 'corner'): void => {
       if (document.body.dataset.screen !== 'studio' || document.body.dataset.flight !== 'workbench') return;
       e.preventDefault();
       e.stopPropagation();
@@ -492,24 +481,18 @@ export class WidgetController {
       const startY = e.clientY;
       const w0 = this.width;
       const h0 = this.height;
-      const ox0 = this.offsetX;
-      const oy0 = this.offsetY;
       this.shell.classList.add('resizing');
 
       const onMove = (ev: PointerEvent): void => {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
-        const maxW = Math.max(320, window.innerWidth - 120);
-        const maxH = Math.max(220, window.innerHeight - 100);
+        const maxW = Math.max(300, window.innerWidth - 140);
+        const maxH = Math.max(200, window.innerHeight - 120);
         if (mode === 'left' || mode === 'corner') {
-          this.width = Math.min(maxW, Math.max(250, w0 - dx));
+          this.width = Math.min(maxW, Math.max(220, w0 - dx));
         }
         if (mode === 'bottom' || mode === 'corner') {
-          this.height = Math.min(maxH, Math.max(170, h0 + dy));
-        }
-        if (mode === 'move') {
-          this.offsetX = Math.min(20, Math.max(-(window.innerWidth - this.width - 28), ox0 + dx));
-          this.offsetY = Math.min(window.innerHeight - this.height - 80, Math.max(-44, oy0 + dy));
+          this.height = Math.min(maxH, Math.max(160, h0 + dy));
         }
         this.applyGeometry();
         this.ev.onResize();
@@ -528,18 +511,5 @@ export class WidgetController {
         startDrag(e, handle.dataset.resize as 'left' | 'bottom' | 'corner');
       });
     }
-    const bar = this.shell.querySelector<HTMLElement>('.wg-drag');
-    bar?.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('button')) return;
-      startDrag(e, 'move');
-    });
-    bar?.addEventListener('dblclick', () => {
-      this.width = 400;
-      this.height = 264;
-      this.offsetX = 0;
-      this.offsetY = 0;
-      this.applyGeometry();
-      this.ev.onResize();
-    });
   }
 }

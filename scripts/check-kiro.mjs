@@ -44,7 +44,7 @@ const required = [
   '.kiro/hooks/demo-readiness.kiro.hook',
   '.kiro/settings/mcp.json',
 ];
-for (const spec of ['dna-engine', 'origami-assembler', 'wind-tunnel-flight-synth', 'studio-ui-themes-i18n']) {
+for (const spec of ['dna-engine', 'origami-assembler', 'wind-tunnel-flight-synth', 'studio-ui-themes-i18n', 'game-academy-pseudocode']) {
   for (const f of ['requirements.md', 'design.md', 'tasks.md']) required.push(`.kiro/specs/${spec}/${f}`);
 }
 const missing = required.filter((p) => !existsSync(join(root, p)) || statSync(join(root, p)).size === 0);

@@ -25,7 +25,7 @@ try {
   await client.connect(transport);
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
-  const expected = ['analyze_code', 'diff_specs', 'explain_module', 'spec_from_code'];
+  const expected = ['analyze_code', 'diff_specs', 'explain_module', 'pseudocode_bridge', 'spec_from_code'];
   if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(`unexpected tools: ${names.join(', ')}`);
 
   const parse = (res) => JSON.parse(res.content[0].text);
@@ -33,11 +33,14 @@ try {
   const spec = parse(await client.callTool({ name: 'spec_from_code', arguments: { source: GOOD } }));
   const diff = parse(await client.callTool({ name: 'diff_specs', arguments: { before: BAD, after: GOOD } }));
   const explain = parse(await client.callTool({ name: 'explain_module', arguments: { source: BAD, module: 'hardware' } }));
+  const pseudo = parse(await client.callTool({ name: 'pseudocode_bridge', arguments: { source: GOOD, direction: 'to_pseudo' } }));
+  const roundtrip = parse(await client.callTool({ name: 'pseudocode_bridge', arguments: { source: pseudo.converted, direction: 'to_python' } }));
 
   if (!analysis.findings.some((f) => f.ruleId === 'G-1')) throw new Error('analyze_code: expected a G-1 finding');
   if (spec.spec.schema !== 'codeglider.chimera/v1') throw new Error('spec_from_code: bad schema');
   if (!(diff.totalDelta > 0)) throw new Error('diff_specs: expected a positive total delta');
   if (explain.module !== 'hardware') throw new Error('explain_module: wrong module');
+  if (roundtrip.converted !== GOOD) throw new Error('pseudocode_bridge: roundtrip mismatch');
 
   console.log(`tools: ${names.join(', ')}`);
   console.log(`analyze_code   -> grade ${analysis.grade} (${analysis.total}), ${analysis.findings.length} findings`);

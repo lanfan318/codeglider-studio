@@ -551,7 +551,7 @@ export class SabotageCutscene {
     const prefix = isAscend ? 'cutscene.ascend.' : 'cutscene.';
     const chapKey = `${prefix}beat${beat}.tag`;
     const lineKey = `${prefix}beat${beat}.line`;
-    const skinRoadmap = beat === 3 ? this.renderSkinRoadmap('', isAscend) : '';
+    const skinRoadmap = isAscend && beat === 3 ? this.renderSkinRoadmap('', true) : '';
     this.subBox.innerHTML = `
       ${skinRoadmap}
       <div class="cs-sub-card beat-${beat}${isAscend ? ' ascend' : ''}">
@@ -567,18 +567,18 @@ export class SabotageCutscene {
     const builtinFailed = isAscend ? this.builtinWinFailed : this.builtinFailFailed;
     const modeSwitchBtn =
       this.customVideoUrl && !isAscend
-        ? `<button type="button" class="cs-tool-btn" data-cact="clear-video">✨ ${esc(t('cutscene.useBuiltin3d'))}</button>`
+        ? `<button type="button" class="cs-link-btn" data-cact="clear-video" title="${esc(t('cutscene.useBuiltin3d'))}">✨ 3D</button>`
         : this.activeVideoKind === 'builtin'
-          ? `<button type="button" class="cs-tool-btn" data-cact="use-3d">✨ ${esc(t('cutscene.useBuiltin3d'))}</button>`
+          ? `<button type="button" class="cs-link-btn" data-cact="use-3d" title="${esc(t('cutscene.useBuiltin3d'))}">✨ 3D</button>`
           : !builtinFailed
-            ? `<button type="button" class="cs-tool-btn" data-cact="use-flow">🎬 ${esc(t('cutscene.useFlowVideo'))}</button>`
+            ? `<button type="button" class="cs-link-btn" data-cact="use-flow" title="${esc(t('cutscene.useFlowVideo'))}">🎬 Flow</button>`
             : '';
     if (isAscend) {
       this.oathCard.innerHTML = `
         <div class="cs-oath-card ascend-card">
           <div class="cs-oath-kicker">🌌 ${esc(t('cutscene.ascend.cardKicker'))}</div>
           <h2>${esc(t('cutscene.ascend.cardTitle', { name }))}</h2>
-          <p>${fmtTip(t('cutscene.ascend.cardBody', { name }))}</p>
+          <p class="cs-story-lead">${fmtTip(t('cutscene.ascend.cardBody', { name }))}</p>
           ${this.renderSkinRoadmap('oath-map', true)}
           <div class="cs-oath-actions">
             <button id="cutscene-begin-btn" type="button" class="game-cta start cs-begin-cta" data-cact="begin">
@@ -586,34 +586,35 @@ export class SabotageCutscene {
               <small>${esc(t('cutscene.ascend.continueSub'))}</small>
             </button>
           </div>
-          <div class="cs-oath-tools">
-            <button type="button" class="cs-tool-btn" data-cact="replay">⟲ ${esc(t('cutscene.ascend.replayBtn'))}</button>
+          <div class="cs-oath-tools quiet">
+            <button type="button" class="cs-link-btn" data-cact="replay">⟲ ${esc(t('cutscene.ascend.replayBtn'))}</button>
             ${modeSwitchBtn}
           </div>
         </div>`;
     } else {
       const savedInputVal = this.pilotName.trim();
       this.oathCard.innerHTML = `
-        <div class="cs-oath-card">
-          <div class="cs-oath-kicker">🔥 ${esc(t('cutscene.oath.kicker'))}</div>
+        <div class="cs-oath-card opening-card">
+          <div class="cs-oath-kicker subtle">${esc(t('cutscene.oath.kicker'))}</div>
           <h2>${esc(t('cutscene.oath.title', { name }))}</h2>
-          <p>${fmtTip(t('cutscene.oath.body', { name }))}</p>
-          ${this.renderSkinRoadmap('oath-map', false)}
+          <p class="cs-story-lead">${fmtTip(t('cutscene.oath.body', { name }))}</p>
           <div class="cs-name-inline">
-            <label for="cutscene-pilot-input">✎ ${esc(t('story.pact.title'))}</label>
+            <label for="cutscene-pilot-input">✎ ${esc(t('cutscene.oath.nameLabel'))}</label>
             <input id="cutscene-pilot-input" class="sn-input cs-inline-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="${esc(t('story.pact.placeholder'))}" value="${esc(savedInputVal)}" />
           </div>
           <div class="cs-oath-actions">
             <button id="cutscene-begin-btn" type="button" class="game-cta start cs-begin-cta" data-cact="begin">
-              <span class="cta-main">🛠️ ${esc(t('cutscene.oath.beginBtn', { name }))}</span>
+              <span class="cta-main">${esc(t('cutscene.oath.beginBtn', { name }))}</span>
               <small>${esc(t('cutscene.oath.beginSub'))}</small>
             </button>
           </div>
-          <div class="cs-oath-tools">
-            <button type="button" class="cs-tool-btn" data-cact="begin-map">🗺️ ${esc(t('cutscene.oath.goMapBtn'))}</button>
-            <button type="button" class="cs-tool-btn" data-cact="replay">⟲ ${esc(t('cutscene.replayBtn'))}</button>
-            <button type="button" class="cs-tool-btn" data-cact="load-video" title="${esc(t('cutscene.loadVideoTip'))}">🎞 ${esc(t('cutscene.loadVideoBtn'))}</button>
-            ${modeSwitchBtn}
+          <div class="cs-oath-tools quiet">
+            <button type="button" class="cs-link-btn" data-cact="replay">⟲ ${esc(t('cutscene.replayBtn'))}</button>
+            <span class="cs-dot">·</span>
+            <button type="button" class="cs-link-btn" data-cact="begin-map">🗺️ ${esc(t('cutscene.oath.goMapBtn'))}</button>
+            <span class="cs-dot">·</span>
+            <button type="button" class="cs-link-btn" data-cact="load-video" title="${esc(t('cutscene.loadVideoTip'))}">🎞 MP4</button>
+            ${modeSwitchBtn ? `<span class="cs-dot">·</span>${modeSwitchBtn}` : ''}
           </div>
         </div>`;
     }

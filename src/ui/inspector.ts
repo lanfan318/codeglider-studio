@@ -6,7 +6,13 @@
 import { pseudoToPython, pythonToPseudo } from '../analysis/index';
 import { t } from '../i18n/index';
 import { MAX_MISSION_ASSISTS, MISSIONS, type MissionDef, type MissionEvaluation } from '../missions/index';
-import type { ProgressState } from '../progression/index';
+import {
+  activeSkinOf,
+  ARTIFACT_SKINS,
+  isArtifactSkinUnlocked,
+  type ArtifactSkinId,
+  type ProgressState,
+} from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
 import { highlight } from '../scene/materials/syntax';
 import { explainModule, type DimensionId, type Finding, type Language, type OrigamiChimeraSpec } from '../spec/index';
@@ -171,12 +177,15 @@ export interface InspectorEvents {
   onToggleUnlockAll?(): void;
   /** Dismiss 3-step onboarding coach. */
   onDismissTutorial?(): void;
+  /** Player clicked one of the 3+1 Restoration Skins in Studio sidebar. */
+  onSelectArtifactSkin?(skinId: ArtifactSkinId): void;
 }
 
 export class Inspector {
   private readonly labBar: HTMLElement;
   private readonly mapBtn: HTMLButtonElement;
   private readonly academyBar: HTMLElement;
+  private readonly skinStripBar: HTMLElement;
   private readonly sidebar: HTMLElement;
   private readonly sash: HTMLElement;
   private readonly sampleSelect: HTMLSelectElement;
@@ -229,6 +238,7 @@ export class Inspector {
     this.labBar = q('#lab-bar');
     this.mapBtn = q<HTMLButtonElement>('#studio-map-btn');
     this.academyBar = q('#academy-bar');
+    this.skinStripBar = q('#skin-strip-bar');
     this.sidebar = q('#ide-sidebar');
     this.sash = q('#ide-sash');
     this.sampleSelect = q<HTMLSelectElement>('#sample-select');
@@ -301,6 +311,12 @@ export class Inspector {
         this.hintOpen = !this.hintOpen;
         this.renderAcademyBar();
       } else if (b.dataset.act === 'm-unlock') this.ev.onToggleUnlockAll?.();
+    });
+
+    this.skinStripBar.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-equip-skin]');
+      if (!btn) return;
+      this.ev.onSelectArtifactSkin?.(btn.dataset.equipSkin as ArtifactSkinId);
     });
 
     this.gutter.addEventListener('click', (e) => {
@@ -527,6 +543,43 @@ export class Inspector {
     this.mapBtn.hidden = route !== 'academy';
     this.academyBar.hidden = route !== 'academy';
     if (route === 'academy') this.renderAcademyBar();
+    this.renderSkinStrip();
+  }
+
+  private renderSkinStrip(): void {
+    const prog = this.progress;
+    if (!prog) {
+      this.skinStripBar.hidden = true;
+      return;
+    }
+    const cur = activeSkinOf(prog);
+    const unlockedCount = ARTIFACT_SKINS.filter((s) => isArtifactSkinUnlocked(prog, s.id)).length;
+    const pills = ARTIFACT_SKINS.map((sk) => {
+      const unlocked = isArtifactSkinUnlocked(prog, sk.id);
+      const active = cur === sk.id;
+      const hiddenLocked = sk.hidden && !unlocked;
+      const shortKey =
+        sk.id === 'white_model'
+          ? 'skin.white.short'
+          : sk.id === 'cyber_vanguard'
+            ? 'skin.vanguard.short'
+            : sk.id === 'royal_zenith'
+              ? 'skin.royal.short'
+              : 'skin.overdrive.short';
+      const label = hiddenLocked ? t('skin.overdrive.mysteryShort') : t(shortKey);
+      const icon = hiddenLocked ? '❓' : sk.icon;
+      return `<button type="button" class="sk-pill compact tier-${sk.order}${unlocked ? ' unlocked' : ' locked'}${active ? ' active' : ''}${sk.hidden ? ' hidden-tier' : ''}" data-equip-skin="${sk.id}" title="${esc(t(sk.unlockRuleKey))}">
+        <span class="sk-num">${sk.order}</span>
+        <span>${icon} ${esc(label)}</span>
+      </button>`;
+    }).join('');
+    this.skinStripBar.innerHTML = `
+      <div class="ssb-head">
+        <span>🎨 ${esc(t('skin.strip.title'))}</span>
+        <small>${unlockedCount}/4</small>
+      </div>
+      <div class="ssb-grid">${pills}</div>`;
+    this.skinStripBar.hidden = false;
   }
 
   private renderAcademyBar(): void {
@@ -664,6 +717,7 @@ export class Inspector {
     this.renderEditorBar();
     this.renderChips();
     if (this.route === 'academy') this.renderAcademyBar();
+    this.renderSkinStrip();
     if (this.spec) this.setSpec(this.spec, this.fileTitle);
     this.renderPartLinkBar();
   }

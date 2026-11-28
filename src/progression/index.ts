@@ -1,6 +1,9 @@
 // Pure-TS Hangar Progression, 23-part Blueprint Collection, 8 Achievements & 5 Pilot Ranks.
 // Zero DOM dependencies (storage persistence is passed in as plain JSON strings).
 import { NOSE_VARIANTS, PAPER_VARIANTS, TAIL_VARIANTS, TRAIL_STYLES, WING_VARIANTS, type OrigamiChimeraSpec } from '../spec/types';
+import { ARTIFACT_SKIN_IDS, type ArtifactSkinId } from './skins';
+
+export * from './skins';
 
 export interface CollectibleDef {
   id: string;
@@ -74,6 +77,7 @@ export const PILOT_RANKS: readonly PilotRank[] = [
 export interface ProgressState {
   version: 1;
   pilotName: string;
+  equippedSkin: ArtifactSkinId | null;
   parts: string[];
   achievements: AchievementId[];
   missionStars: Record<string, 0 | 1 | 2 | 3>;
@@ -106,6 +110,7 @@ export function emptyProgress(): ProgressState {
   return {
     version: 1,
     pilotName: '',
+    equippedSkin: null,
     parts: [],
     achievements: [],
     missionStars: {},
@@ -137,9 +142,14 @@ export function parseProgress(raw: string | null | undefined): ProgressState {
         if (typeof v === 'number' && Number.isFinite(v) && v > 0) assists[k] = Math.min(3, Math.floor(v));
       }
     }
+    const eqSkin =
+      typeof p.equippedSkin === 'string' && (ARTIFACT_SKIN_IDS as readonly string[]).includes(p.equippedSkin)
+        ? (p.equippedSkin as ArtifactSkinId)
+        : null;
     return {
       version: 1,
       pilotName: sanitizePilotName(p.pilotName),
+      equippedSkin: eqSkin,
       parts: Array.isArray(p.parts) ? p.parts.filter((x): x is string => typeof x === 'string' && validPartIds.has(x)) : [],
       achievements: Array.isArray(p.achievements) ? p.achievements.filter((x): x is AchievementId => typeof x === 'string' && validAchIds.has(x as AchievementId)) : [],
       missionStars: stars,

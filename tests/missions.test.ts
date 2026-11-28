@@ -5,9 +5,14 @@ import { getMission, MAX_MISSION_ASSISTS, MISSIONS } from '../src/missions/index
 import { getPreset, PRESETS } from '../src/presets/index';
 import {
   ACHIEVEMENTS,
+  activeSkinOf,
   ALL_COLLECTIBLES,
+  applySkinAppearance,
+  ARTIFACT_SKINS,
   artifactRecoveryPct,
   emptyProgress,
+  highestUnlockedSkin,
+  isArtifactSkinUnlocked,
   parseProgress,
   rankOf,
   recordEvent,
@@ -207,5 +212,42 @@ describe('Hangar progression, assist quota & dual-route defaults', () => {
 
     for (const m of MISSIONS) st.missionStars[m.id] = 3;
     expect(artifactRecoveryPct(st)).toBe(100);
+  });
+
+  it('progressively unlocks the 3 main restoration skins + 1 stronger hidden skin without mutating base physics', () => {
+    expect(ARTIFACT_SKINS.map((s) => [s.id, s.hidden])).toEqual([
+      ['white_model', false],
+      ['cyber_vanguard', false],
+      ['royal_zenith', false],
+      ['celestial_overdrive', true],
+    ]);
+    const st = emptyProgress();
+    expect(highestUnlockedSkin(st)).toBe('white_model');
+    expect(isArtifactSkinUnlocked(st, 'celestial_overdrive')).toBe(false);
+
+    // Unlock Tier 2 (`cyber_vanguard`) after clearing 2 stages
+    st.missionStars['m1-iron-anchors'] = 2;
+    st.missionStars['m2-tail-rudder'] = 2;
+    expect(highestUnlockedSkin(st)).toBe('cyber_vanguard');
+
+    // Unlock Tier 3 (`royal_zenith`) after clearing 5 stages
+    st.missionStars['m3-needle-nose'] = 2;
+    st.missionStars['m4-spread-wings'] = 2;
+    st.missionStars['m5-hex-shield'] = 2;
+    expect(highestUnlockedSkin(st)).toBe('royal_zenith');
+    expect(isArtifactSkinUnlocked(st, 'celestial_overdrive')).toBe(false);
+
+    // Unlock Hidden Tier 4 (`celestial_overdrive`) upon clearing Stage 6 with 3★
+    st.missionStars['m6-royal-master'] = 3;
+    expect(highestUnlockedSkin(st)).toBe('celestial_overdrive');
+    expect(activeSkinOf(st)).toBe('celestial_overdrive');
+
+    // Applying any skin changes `appearance` only, never `base` scores or flight distance!
+    const baseSpec = buildSpec(MISSIONS[0]!.starterCode, { language: 'python' });
+    const overSpec = applySkinAppearance(baseSpec, 'celestial_overdrive');
+    expect(overSpec.total).toBe(baseSpec.total);
+    expect(overSpec.base).toEqual(baseSpec.base);
+    expect(simulateFlight(overSpec).distanceM).toBe(simulateFlight(baseSpec).distanceM);
+    expect(overSpec.appearance.paper.variant).toBe('obsidian_copper');
   });
 });

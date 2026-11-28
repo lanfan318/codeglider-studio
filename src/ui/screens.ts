@@ -6,22 +6,32 @@
 import { getLang, t } from '../i18n/index';
 import { MISSIONS } from '../missions/index';
 import {
+   activeSkinOf,
   ALL_COLLECTIBLES,
+  ARTIFACT_SKINS,
   artifactRecoveryPct,
+  isArtifactSkinUnlocked,
   progressPointsOf,
   rankOf,
   sanitizePilotName,
   totalStarsOf,
+  type ArtifactSkinId,
   type ProgressState,
 } from '../progression/index';
 import type { DnaModule } from '../scene/assembler';
 import { aeroFor } from '../sim/flight';
-import { SHOWROOM_SKINS, buildShowroomSpec, skinUnlockProgress, type ShowroomSkin } from '../spec/showroom';
+import {
+  buildShowroomSpec,
+  orderedShowroomSkins,
+  SHOWROOM_SKINS,
+  skinUnlockProgress,
+  type ShowroomSkin,
+} from '../spec/showroom';
 import type { OrigamiChimeraSpec } from '../spec/types';
 import { variantLabel } from './inspector';
 
 export type GameScreen = 'lobby' | 'map' | 'studio' | 'showroom';
-export type PrologueStep = 'off' | 'name' | 'peak';
+export type PrologueStep = 'off' | 'name';
 
 const RANDOM_NAMES_ZH = ['凌云子', '零Bug剑仙', '代码星君', '太虚架构师', '御风大能', '玄机道君'] as const;
 const RANDOM_NAMES_EN = ['Archmage Ada', 'ZeroBug Sage', 'Lord Turing', 'Aether Weaver', 'Grandmaster Lin', 'Rune Architect'] as const;
@@ -44,7 +54,7 @@ export interface ScreenEvents {
   onStartCurrent(): void;
   onConfirmPilotName(name: string): void;
   onEditPilotName(): void;
-  onLaunchPrologue(): void;
+  onSelectArtifactSkin(skinId: ArtifactSkinId): void;
   onPlaySabotageAnim(): void;
   onSkipPrologue(): void;
   onReplayPrologue(): void;
@@ -102,6 +112,11 @@ export class GameScreens {
         }
         return;
       }
+      const skinBtn = (e.target as HTMLElement).closest<HTMLElement>('[data-equip-skin]');
+      if (skinBtn) {
+        this.ev.onSelectArtifactSkin(skinBtn.dataset.equipSkin as ArtifactSkinId);
+        return;
+      }
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       if (!b) return;
       const act = b.dataset.act;
@@ -117,7 +132,6 @@ export class GameScreens {
         }
       } else if (act === 'confirm-name') this.submitPilotName();
       else if (act === 'edit-name') this.ev.onEditPilotName();
-      else if (act === 'prologue-fly') this.ev.onLaunchPrologue();
       else if (act === 'play-sabotage') this.ev.onPlaySabotageAnim();
       else if (act === 'skip-prologue') this.ev.onSkipPrologue();
       else if (act === 'replay-prologue') this.ev.onReplayPrologue();
@@ -130,6 +144,11 @@ export class GameScreens {
     });
 
     this.mapEl.addEventListener('click', (e) => {
+      const skinBtn = (e.target as HTMLElement).closest<HTMLElement>('[data-equip-skin]');
+      if (skinBtn) {
+        this.ev.onSelectArtifactSkin(skinBtn.dataset.equipSkin as ArtifactSkinId);
+        return;
+      }
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!b || b.disabled) return;
       if (b.dataset.act === 'back-lobby') this.ev.onNavigate('lobby');
@@ -208,6 +227,23 @@ export class GameScreens {
     }
   }
 
+  private renderSkinBadges(prog: ProgressState): string {
+    const cur = activeSkinOf(prog);
+    return ARTIFACT_SKINS.map((sk) => {
+      const unlocked = isArtifactSkinUnlocked(prog, sk.id);
+      const active = cur === sk.id;
+      const hiddenLocked = sk.hidden && !unlocked;
+      const label = hiddenLocked ? t('skin.overdrive.mysteryShort') : t(`skin.${sk.id === 'white_model' ? 'white' : sk.id === 'cyber_vanguard' ? 'vanguard' : sk.id === 'royal_zenith' ? 'royal' : 'overdrive'}.short`);
+      const icon = hiddenLocked ? '❓' : sk.icon;
+      const cls = `sk-pill tier-${sk.order}${unlocked ? ' unlocked' : ' locked'}${active ? ' active' : ''}${sk.hidden ? ' hidden-tier' : ''}`;
+      return `<button type="button" class="${cls}" data-equip-skin="${sk.id}" title="${esc(t(sk.unlockRuleKey))}">
+        <span class="sk-num">${sk.order}</span>
+        <span>${icon} ${esc(label)}</span>
+        ${active ? `<i class="sk-on">✓</i>` : !unlocked ? `<i class="sk-lk">🔒</i>` : ''}
+      </button>`;
+    }).join('');
+  }
+
   private renderLobby(): void {
     const spec = this.lastSpec;
     const prog = this.lastProgress;
@@ -215,25 +251,26 @@ export class GameScreens {
     const pilotName = prog.pilotName || t('story.defaultName');
     const recovery = artifactRecoveryPct(prog);
 
-    // Act 0: Soul Pact — Enter Protagonist's True Name (`name`)
+    // Act 1: Dead-Center Name Prompt Box (`prologueStep === 'name'`) -> Confirming IMMEDIATELY plays the Opening Story Cutscene!
     if (this.prologueStep === 'name') {
+      this.lobbyEl.classList.add('center-prompt-mode');
       const presets = (getLang() === 'zh' ? RANDOM_NAMES_ZH : RANDOM_NAMES_EN).slice(0, 3);
       const chips = presets
         .map((n) => `<button type="button" class="sn-chip" data-pick-name="${esc(n)}">${esc(n)}</button>`)
         .join('');
       this.lobbyEl.innerHTML = `
-        <div class="lobby-left prologue-card soul-pact-card">
-          <div class="prologue-pill">📜 ${esc(t('story.pact.kicker'))}</div>
-          <div class="lobby-hero">
+        <div class="center-name-card">
+          <div class="prologue-pill">✨ ${esc(t('story.pact.kicker'))}</div>
+          <div class="cn-head">
             <h1>${esc(t('story.pact.title'))}</h1>
-            <p class="lobby-tag">${fmtTip(t('story.pact.lead'))}</p>
+            <p class="cn-lead">${fmtTip(t('story.pact.lead'))}</p>
           </div>
           <form class="soul-name-form" novalidate>
             <label class="sn-label" for="pilot-name-input">${esc(t('story.pact.inputLabel'))}</label>
             <div class="sn-row">
               <input
                 id="pilot-name-input"
-                class="sn-input"
+                class="sn-input center-input"
                 type="text"
                 maxlength="16"
                 autocomplete="off"
@@ -243,72 +280,26 @@ export class GameScreens {
               />
               <button type="button" class="sn-dice" data-act="random-name" title="${esc(t('story.pact.randomTip'))}">🎲 ${esc(t('story.pact.randomBtn'))}</button>
             </div>
-            <div class="sn-presets">
+            <div class="sn-presets center-presets">
               <small>${esc(t('story.pact.quickPick'))}</small>
               ${chips}
             </div>
             <button type="submit" class="game-cta start prologue-cta" data-act="confirm-name">
-              <span class="cta-main">⚡ ${esc(t('story.pact.confirmBtn'))}</span>
+              <span class="cta-main">🎬 ${esc(t('story.pact.confirmBtn'))}</span>
               <small>${esc(t('story.pact.confirmSub'))}</small>
             </button>
           </form>
           <button type="button" class="prologue-skip" data-act="skip-prologue">${esc(t('prologue.skip'))}</button>
-        </div>
-        <div class="lobby-hint">🖱 ${esc(t('lobby.dragHint'))}</div>`;
+        </div>`;
       return;
     }
 
-    // Act 1: Past-Life Peak — Test-Fly `{name} · Glider Pro-Max-Ultra` (`peak`)
-    if (this.prologueStep === 'peak') {
-      const royalSkin = SHOWROOM_SKINS[0]!;
-      const royalSpec = buildShowroomSpec(royalSkin);
-      this.lobbyEl.innerHTML = `
-        <div class="lobby-left prologue-card">
-          <div class="prologue-top-row">
-            <div class="prologue-pill">✨ ${esc(t('prologue.kickerNamed', { name: pilotName }))}</div>
-            <button type="button" class="sn-edit-pill" data-act="edit-name">✎ ${esc(t('story.renameShort'))}</button>
-          </div>
-          <div class="lobby-hero">
-            <h1 class="story-h1">${esc(t('story.artifactTitle', { name: pilotName }))}</h1>
-            <p class="lobby-tag">${fmtTip(t('prologue.leadNamed', { name: pilotName }))}</p>
-          </div>
-          <div class="prologue-steps">
-            <div class="ps-item active"><b>1</b><span>${esc(t('prologue.step1Named', { name: pilotName }))}</span></div>
-            <div class="ps-item"><b>2</b><span>${esc(t('prologue.step2Named'))}</span></div>
-            <div class="ps-item"><b>3</b><span>${esc(t('prologue.step3Named', { name: pilotName }))}</span></div>
-          </div>
-          <div class="lobby-craft prologue-craft">
-            <div class="lc-top">
-              <div class="seal" data-grade="S">S</div>
-              <div class="lc-info">
-                <small>${esc(t('prologue.planeTagNamed', { name: pilotName }))}</small>
-                <b>${esc(t('story.artifactName'))} · ${esc(t(royalSkin.nameKey))}</b>
-                <div class="lc-parts">
-                  <span>${esc(t(`module.nose.${royalSpec.base.nose.variant}.name`))}</span><i>·</i>
-                  <span>${esc(t(`module.wings.${royalSpec.base.wings.variant}.name`))}</span><i>·</i>
-                  <span>${esc(t(`module.tail.${royalSpec.base.tail.variant}.name`))}</span><i>·</i>
-                  <span>🛡 + 👑 + 🚀</span>
-                </div>
-              </div>
-            </div>
-            <button type="button" class="game-cta start prologue-cta" data-act="prologue-fly">
-              <span class="cta-main">🚀 ${esc(t('prologue.flyBtnNamed', { name: pilotName }))}</span>
-              <small>${esc(t('prologue.flySub'))}</small>
-            </button>
-            <button type="button" class="prologue-anim-btn" data-act="play-sabotage">
-              🎬 ${esc(t('prologue.watchAnimBtn'))}
-            </button>
-          </div>
-          <button type="button" class="prologue-skip" data-act="skip-prologue">${esc(t('prologue.skip'))}</button>
-        </div>
-        <div class="lobby-hint">🖱 ${esc(t('lobby.dragHint'))}</div>`;
-      return;
-    }
-
+    this.lobbyEl.classList.remove('center-prompt-mode');
     const rank = rankOf(prog);
     const stars = totalStarsOf(prog);
     const maxStars = MISSIONS.length * 3;
     const cleared = Object.values(prog.missionStars).filter((s) => s >= 1).length;
+    const curSkin = ARTIFACT_SKINS.find((s) => s.id === activeSkinOf(prog)) ?? ARTIFACT_SKINS[0]!;
     const modeLabel =
       this.lastRoute === 'academy'
         ? `${t('mission.ui.stageTag', { n: this.lastStep })} · ${t(MISSIONS[this.lastStep - 1]?.titleKey ?? 'mission.m1.title')}`
@@ -351,11 +342,19 @@ export class GameScreens {
           <p class="lobby-tag">${esc(t('lobby.taglineNamed', { name: pilotName, pct: recovery }))}</p>
         </div>
 
+        <div class="skin-evo-box">
+          <div class="seb-head">
+            <span>🎨 ${esc(t('skin.strip.title'))}</span>
+            <small>${curSkin.icon} ${esc(t(curSkin.nameKey))}</small>
+          </div>
+          <div class="skin-evo-pills">${this.renderSkinBadges(prog)}</div>
+        </div>
+
         <div class="lobby-craft">
           <div class="lc-top">
             <div class="seal" data-grade="${spec.grade}">${spec.grade}</div>
             <div class="lc-info">
-              <small>${esc(t('lobby.currentPlane'))}</small>
+              <small>${esc(t('lobby.currentPlane'))} · ${esc(t(curSkin.nameKey))}</small>
               <b>${esc(modeLabel)}</b>
               <div class="lc-parts">${partsSummary}</div>
             </div>
@@ -381,11 +380,11 @@ export class GameScreens {
             </div>
             <span class="mc-go">→</span>
           </button>
-          <button type="button" class="mode-card" data-act="go-lab">
-            <span class="mc-icon">🔬</span>
+          <button type="button" class="mode-card" data-act="go-showroom">
+            <span class="mc-icon">🌌</span>
             <div class="mc-body">
-              <b>${esc(t('lobby.card.lab.title'))}</b>
-              <small>${esc(t('lobby.card.lab.desc'))}</small>
+              <b>${esc(t('lobby.card.showroom.title'))}</b>
+              <small>${esc(t('lobby.card.showroom.desc'))}</small>
             </div>
             <span class="mc-go">→</span>
           </button>
@@ -471,6 +470,7 @@ export class GameScreens {
           </div>
           <div class="mrb-track"><i style="width:${recovery}%"></i></div>
           <b class="mrb-pct">${recovery}%</b>
+          <div class="mrb-skins">${this.renderSkinBadges(prog)}</div>
         </div>
         <div class="map-evo-track">${evoBar}</div>
         <div class="map-grid">${cards}</div>
@@ -483,16 +483,17 @@ export class GameScreens {
     const cur = this.activeSkin;
     const spec = buildShowroomSpec(cur);
     const aero = aeroFor(spec);
-    const unlock = skinUnlockProgress(spec, prog);
+    const unlock = skinUnlockProgress(spec, prog, cur.skinMode);
 
-    const tabs = SHOWROOM_SKINS.map((sk) => {
+    const tabs = orderedShowroomSkins().map((sk) => {
       const sp = buildShowroomSpec(sk);
-      const u = skinUnlockProgress(sp, prog);
+      const u = skinUnlockProgress(sp, prog, sk.skinMode);
       const on = sk.id === cur.id;
-      return `<button type="button" class="sr-card tier-${sk.tier}${on ? ' on' : ''}" data-skin="${sk.id}">
+      const mysteryTitle = sk.hidden && !u.full && !on ? `❓ ${t('skin.overdrive.mysteryName')}` : t(sk.nameKey);
+      return `<button type="button" class="sr-card tier-${sk.tier}${on ? ' on' : ''}${sk.hidden ? ' hidden-card' : ''}" data-skin="${sk.id}">
         <span class="sr-tier">${esc(t(sk.tierKey))}</span>
-        <b>${esc(t(sk.nameKey))}</b>
-        <small>${u.full ? `✓ ${esc(t('showroom.owned'))}` : `✨ ${u.owned}/${u.total} ${esc(t('showroom.partsOwned'))}`}</small>
+        <b>${esc(mysteryTitle)}</b>
+        <small>${u.full ? `✓ ${esc(t('showroom.owned'))}` : sk.hidden ? `🌌 ${esc(t('skin.overdrive.previewTag'))}` : `🔒 ${esc(t('showroom.previewOnly'))}`}</small>
       </button>`;
     }).join('');
 

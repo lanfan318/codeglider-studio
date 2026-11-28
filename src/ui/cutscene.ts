@@ -1,8 +1,9 @@
-// Cinematic 4-Beat "Sabotage & Reincarnation" Cutscene (`SabotageCutscene`):
-// Combines real-time Three.js 3D glider shattering/downgrade on the live stage with a full-viewport 2D
-// cyber-xianxia VFX canvas (Lord Spaghetti's silhouette, crimson code-curse chains, shattering golden hex shield,
-// 5 iron-anchor seal stamps, cinema letterbox & dynamic `{name}` subtitles), PLUS native support for loading any
-// custom MP4/WebM animation generated via Google Flow or Seedance (persisted locally in IndexedDB).
+// Cinematic 4-Scene Opening Story Animation (`SabotageCutscene`):
+// Triggered IMMEDIATELY after the player enters their name in the center prompt box!
+// Scene 1 (0.0–2.2s): Past-Life Peak — `{name}` soaring on Tier 3 Royal Gold `Pro-Max-Ultra`
+// Scene 2 (2.2–4.3s): Villain Ambush — Lord Spaghetti injects 6 bad-code curses; 3D glider explodes & shield shatters
+// Scene 3 (4.3–6.0s): White-Model Rebirth — Morphs live into Tier 1 stark White-Model Paper Plane + 3+1 skin roadmap
+// Scene 4 (6.0s+):    Interactive Oath CTA — Begin restoring the paper airplane (with custom MP4/WebM video support)
 import { t } from '../i18n/index';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -75,15 +76,17 @@ async function clearVideoBlob(): Promise<void> {
 }
 
 export interface CutsceneCallbacks {
-  /** Fired at 0.0s: resets the 3D stage to the gleaming S-grade Pro-Max-Ultra glider. */
+  /** Fired at 0.0s: displays the gleaming Tier 3 Royal Gold `Pro-Max-Ultra` glider soaring in peak glory. */
   onPreparePeak(): void;
-  /** Fired at 1.55s: Lord Spaghetti strikes! Triggers 3D camera shake, crimson arcs & exploded shatter. */
+  /** Per-frame hook during Scene 1 so the 3D glider banks/glides dynamically like an anime aerial shot! */
+  onPeakMotion?(sec: number): void;
+  /** Fired at 2.2s: Lord Spaghetti strikes! Triggers 3D camera shake, crimson arcs & exploded shatter. */
   onSabotageStrike(): void;
-  /** Fired at 3.45s: Pro-Max-Ultra collapses & morphs live into the 5-paperclip broken Stage 1 starter plane! */
-  onDegradeMorph(): void;
-  /** Fired at 5.05s: Reborn Oath chord plays & interactive oath CTA unlocks. */
+  /** Fired at 4.3s: Collapses & morphs live on the 3D stage into Tier 1 Stark White-Model Paper Glider! */
+  onDegradeToWhiteModel(): void;
+  /** Fired at 6.0s: Reborn Oath chord plays & interactive "Start Restoring Glider" CTA unlocks. */
   onRebornOath(): void;
-  /** Player clicks `⚔️ 拔除第一道封印 · 开启第 1 关重炼 →`. */
+  /** Player clicks `🛠️ 开始恢复纸飞机 →`. */
   onComplete(): void;
 }
 
@@ -107,14 +110,6 @@ const CURSE_SNIPPETS = [
   'if x: if y: if z: if w:',
 ] as const;
 
-const SEAL_KEYS = [
-  'cutscene.seal.1',
-  'cutscene.seal.2',
-  'cutscene.seal.3',
-  'cutscene.seal.4',
-  'cutscene.seal.5',
-] as const;
-
 export class SabotageCutscene {
   readonly root: HTMLElement;
   private readonly videoEl: HTMLVideoElement;
@@ -135,17 +130,18 @@ export class SabotageCutscene {
   private firedOath = false;
   private customVideoUrl: string | null = null;
   private shards: Shard[] = [];
+  private lastBeat = -1;
 
-  private static readonly T_STRIKE = 1.55;
-  private static readonly T_MORPH = 3.45;
-  private static readonly T_OATH = 5.05;
+  private static readonly T_STRIKE = 2.2;
+  private static readonly T_MORPH = 4.3;
+  private static readonly T_OATH = 6.0;
 
   constructor(private readonly cb: CutsceneCallbacks) {
     this.root = document.createElement('section');
     this.root.id = 'sabotage-cutscene';
     this.root.className = 'sabotage-cutscene';
     this.root.hidden = true;
-    this.root.setAttribute('aria-label', 'Story Cutscene');
+    this.root.setAttribute('aria-label', 'Opening Story Cutscene');
 
     this.videoEl = document.createElement('video');
     this.videoEl.className = 'cs-video';
@@ -247,6 +243,7 @@ export class SabotageCutscene {
     this.firedStrike = false;
     this.firedMorph = false;
     this.firedOath = false;
+    this.lastBeat = -1;
     this.elapsed = 0;
     this.shards = [];
     this.oathCard.hidden = true;
@@ -261,9 +258,7 @@ export class SabotageCutscene {
       this.videoEl.src = this.customVideoUrl;
       this.videoEl.hidden = false;
       this.videoEl.currentTime = 0;
-      void this.videoEl.play().catch(() => {
-        // Autoplay fallback if needed.
-      });
+      void this.videoEl.play().catch(() => {});
     } else {
       this.videoEl.pause();
       this.videoEl.hidden = true;
@@ -283,12 +278,10 @@ export class SabotageCutscene {
 
   skipToOath(): void {
     if (!this.active) return;
-    if (!this.firedStrike) {
-      this.firedStrike = true;
-    }
+    this.firedStrike = true;
     if (!this.firedMorph) {
       this.firedMorph = true;
-      this.cb.onDegradeMorph();
+      this.cb.onDegradeToWhiteModel();
     }
     if (!this.firedOath) {
       this.firedOath = true;
@@ -315,6 +308,7 @@ export class SabotageCutscene {
 
   relabel(): void {
     if (!this.active) return;
+    this.lastBeat = -1;
     this.renderTopHud();
     if (this.firedOath) this.showOathCard();
     else this.updateSubtitles(this.elapsed);
@@ -333,16 +327,16 @@ export class SabotageCutscene {
 
   private spawnShieldShards(): void {
     const cx = window.innerWidth * 0.5;
-    const cy = window.innerHeight * 0.46;
+    const cy = window.innerHeight * 0.45;
     this.shards = [];
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2 + (i % 3) * 0.14;
-      const sp = 140 + (i % 5) * 68;
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2 + (i % 3) * 0.14;
+      const sp = 145 + (i % 5) * 70;
       this.shards.push({
         x: cx + Math.cos(a) * 26,
         y: cy + Math.sin(a) * 18,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 45,
+        vy: Math.sin(a) * sp - 48,
         rot: a,
         vr: (i % 2 === 0 ? 1 : -1) * (3 + (i % 4)),
         size: 7 + (i % 4) * 3.5,
@@ -353,6 +347,9 @@ export class SabotageCutscene {
 
   private stepTimeline(sec: number): void {
     const hasCustomVideo = !!this.customVideoUrl && !this.videoEl.hidden;
+    if (sec < SabotageCutscene.T_STRIKE && !hasCustomVideo) {
+      this.cb.onPeakMotion?.(sec);
+    }
     if (sec >= SabotageCutscene.T_STRIKE && !this.firedStrike) {
       this.firedStrike = true;
       this.cb.onSabotageStrike();
@@ -360,12 +357,12 @@ export class SabotageCutscene {
     }
     if (sec >= SabotageCutscene.T_MORPH && !this.firedMorph) {
       this.firedMorph = true;
-      this.cb.onDegradeMorph();
+      this.cb.onDegradeToWhiteModel();
     }
-    // If playing a custom Flow/Seedance MP4 longer than 5s, wait until video ends (up to 18s max) before auto-popping Oath card.
-    const oathTrigger = hasCustomVideo && Number.isFinite(this.videoEl.duration) && this.videoEl.duration > 2
-      ? Math.min(18, Math.max(SabotageCutscene.T_OATH, this.videoEl.duration - 0.15))
-      : SabotageCutscene.T_OATH;
+    const oathTrigger =
+      hasCustomVideo && Number.isFinite(this.videoEl.duration) && this.videoEl.duration > 2
+        ? Math.min(20, Math.max(SabotageCutscene.T_OATH, this.videoEl.duration - 0.15))
+        : SabotageCutscene.T_OATH;
 
     if (sec >= oathTrigger && !this.firedOath) {
       this.firedOath = true;
@@ -389,7 +386,6 @@ export class SabotageCutscene {
     this.topHud.innerHTML = `${customBadge}${skipBtn}`;
   }
 
-  private lastBeat = -1;
   private updateSubtitles(sec: number): void {
     const beat = sec < SabotageCutscene.T_STRIKE ? 1 : sec < SabotageCutscene.T_MORPH ? 2 : 3;
     if (beat === this.lastBeat && this.subBox.innerHTML) return;
@@ -397,7 +393,17 @@ export class SabotageCutscene {
     const name = this.displayName();
     const chapKey = `cutscene.beat${beat}.tag`;
     const lineKey = `cutscene.beat${beat}.line`;
+    const skinRoadmap =
+      beat === 3
+        ? `<div class="cs-skin-roadmap">
+            <span class="cur">① ${esc(t('skin.white.short'))}</span><i>➔</i>
+            <span>② ${esc(t('skin.vanguard.short'))}</span><i>➔</i>
+            <span>③ ${esc(t('skin.royal.short'))}</span><i>➔</i>
+            <span class="mys">④ 🌌 ${esc(t('skin.overdrive.mysteryShort'))}</span>
+          </div>`
+        : '';
     this.subBox.innerHTML = `
+      ${skinRoadmap}
       <div class="cs-sub-card beat-${beat}">
         <span class="cs-chap">${esc(t(chapKey, { name }))}</span>
         <p>${fmtTip(t(lineKey, { name }))}</p>
@@ -415,9 +421,15 @@ export class SabotageCutscene {
         <div class="cs-oath-kicker">🔥 ${esc(t('cutscene.oath.kicker'))}</div>
         <h2>${esc(t('cutscene.oath.title', { name }))}</h2>
         <p>${fmtTip(t('cutscene.oath.body', { name }))}</p>
+        <div class="cs-skin-roadmap oath-map">
+          <span class="cur">📄 ① ${esc(t('skin.white.short'))}</span><i>➔</i>
+          <span>⚡ ② ${esc(t('skin.vanguard.short'))}</span><i>➔</i>
+          <span>👑 ③ ${esc(t('skin.royal.short'))}</span><i>➔</i>
+          <span class="mys">🌌 ④ ${esc(t('skin.overdrive.mysteryShort'))}</span>
+        </div>
         <div class="cs-oath-actions">
           <button id="cutscene-begin-btn" type="button" class="game-cta start cs-begin-cta" data-cact="begin">
-            <span class="cta-main">⚔️ ${esc(t('cutscene.oath.beginBtn', { name }))}</span>
+            <span class="cta-main">🛠️ ${esc(t('cutscene.oath.beginBtn', { name }))}</span>
             <small>${esc(t('cutscene.oath.beginSub'))}</small>
           </button>
         </div>
@@ -430,7 +442,6 @@ export class SabotageCutscene {
     this.oathCard.hidden = false;
   }
 
-  /** Renders real-time widescreen cinema letterbox, Lord Spaghetti curse tendrils, shattering shield shards & 5 seals. */
   private drawVfx(sec: number): void {
     const g = this.ctx;
     const w = window.innerWidth;
@@ -438,62 +449,73 @@ export class SabotageCutscene {
     g.clearRect(0, 0, w, h);
 
     const hasCustomVideo = !!this.customVideoUrl && !this.videoEl.hidden;
-    const barTarget = Math.round(h * 0.095);
-    const barH = Math.round(barTarget * Math.min(1, sec / 0.35));
+    const barTarget = Math.round(h * 0.09);
+    const barH = Math.round(barTarget * Math.min(1, sec / 0.32));
 
     if (!hasCustomVideo) {
       const cx = w * 0.5;
-      const cy = h * 0.45;
+      const cy = h * 0.44;
 
-      // Beat 1: Golden Sovereign Halo + encroaching dark miasma & Lord Spaghetti's crimson gaze
+      // Scene 1: Past-Life Peak — Golden aerial wind-streams + rotating Sovereign Array around Tier 3 Pro-Max-Ultra!
       if (sec < SabotageCutscene.T_STRIKE) {
         const p = sec / SabotageCutscene.T_STRIKE;
-        const halo = g.createRadialGradient(cx, cy, 20, cx, cy, Math.min(w, h) * 0.44);
-        halo.addColorStop(0, `rgba(255, 218, 108, ${(0.22 * (1 - p * 0.4)).toFixed(3)})`);
-        halo.addColorStop(0.6, 'rgba(255, 190, 60, 0.04)');
-        halo.addColorStop(1, `rgba(18, 4, 28, ${(0.35 + p * 0.42).toFixed(3)})`);
+        const halo = g.createRadialGradient(cx, cy, 20, cx, cy, Math.min(w, h) * 0.46);
+        halo.addColorStop(0, `rgba(255, 222, 118, ${(0.26 * (1 - p * 0.25)).toFixed(3)})`);
+        halo.addColorStop(0.55, 'rgba(255, 195, 70, 0.06)');
+        halo.addColorStop(1, `rgba(14, 8, 28, ${(0.32 + p * 0.38).toFixed(3)})`);
         g.fillStyle = halo;
         g.fillRect(0, 0, w, h);
 
-        // Rotating golden formation circle around Pro-Max-Ultra
+        // Golden high-altitude wind stream streaks (conveying high-speed soaring flight!)
+        g.save();
+        g.strokeStyle = 'rgba(255, 232, 152, 0.34)';
+        g.lineWidth = 1.6;
+        for (let i = 0; i < 22; i++) {
+          const y = barH + 40 + ((i * 53) % Math.max(120, h - barH * 2 - 120));
+          const xBase = ((w + 260) - (((sec * (520 + (i % 5) * 110) + i * 173) % (w + 360)))) - 180;
+          const len = 75 + (i % 4) * 42;
+          g.beginPath();
+          g.moveTo(xBase, y);
+          g.lineTo(xBase + len, y + 6);
+          g.stroke();
+        }
+        g.restore();
+
+        // Rotating golden sovereign array behind Pro-Max-Ultra
         g.save();
         g.translate(cx, cy);
-        g.rotate(sec * 0.55);
-        g.strokeStyle = `rgba(255, 215, 106, ${(0.46 * (1 - p * 0.3)).toFixed(3)})`;
+        g.rotate(sec * 0.65);
+        g.strokeStyle = 'rgba(255, 218, 110, 0.48)';
         g.lineWidth = 1.6;
-        g.setLineDash([12, 8]);
+        g.setLineDash([14, 8]);
         g.beginPath();
         g.arc(0, 0, Math.min(w, h) * 0.27, 0, Math.PI * 2);
         g.stroke();
         g.restore();
 
-        // Encroaching Lord Spaghetti shadow eyes at top
-        if (p > 0.35) {
-          const ep = (p - 0.35) / 0.65;
-          this.drawVillainSigil(g, cx, barH + 58, ep * 0.9, sec);
+        if (p > 0.52) {
+          const ep = (p - 0.52) / 0.48;
+          this.drawVillainSigil(g, cx, barH + 56, ep * 0.92, sec);
         }
       }
 
-      // Beat 2: Crimson Strike! Speedlines, flying cursed Python chains, shattering hex shield!
+      // Scene 2: Sabotage Strike — Crimson speedlines, 6 flanking Python curse chains, shattered shield!
       if (sec >= SabotageCutscene.T_STRIKE && sec < SabotageCutscene.T_MORPH) {
         const local = sec - SabotageCutscene.T_STRIKE;
         const p = local / (SabotageCutscene.T_MORPH - SabotageCutscene.T_STRIKE);
 
-        // Impact flash at 1.55s
         if (local < 0.24) {
           const flash = 1 - local / 0.24;
           g.fillStyle = `rgba(255, 42, 85, ${(flash * 0.52).toFixed(3)})`;
           g.fillRect(0, 0, w, h);
         }
 
-        // Crimson vignette
         const vig = g.createRadialGradient(cx, cy, Math.min(w, h) * 0.16, cx, cy, Math.max(w, h) * 0.65);
         vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        vig.addColorStop(1, 'rgba(92, 6, 26, 0.68)');
+        vig.addColorStop(1, 'rgba(92, 6, 26, 0.7)');
         g.fillStyle = vig;
         g.fillRect(0, 0, w, h);
 
-        // Anime speedlines converging on the glider
         g.save();
         g.translate(cx, cy);
         g.strokeStyle = 'rgba(255, 68, 104, 0.28)';
@@ -509,9 +531,8 @@ export class SabotageCutscene {
         }
         g.restore();
 
-        this.drawVillainSigil(g, cx, barH + 58, 1, sec);
+        this.drawVillainSigil(g, cx, barH + 56, 1, sec);
 
-        // Flying cursed Python snippets piercing symmetrically from left & right flanks (zero overlap with top villain badge!)
         const flankAngles = [-2.68, 3.14, 2.68, -0.46, 0.0, 0.46];
         g.save();
         g.font = '700 13px "Cascadia Mono", Consolas, monospace';
@@ -524,9 +545,8 @@ export class SabotageCutscene {
           const sx = cx + Math.cos(ang) * curR;
           const sy = cy + Math.sin(ang) * (curR * 0.56);
 
-          // Crimson lightning tether piercing straight into the 3D glider center
           if (progress > 0.15) {
-            g.strokeStyle = `rgba(255, 58, 92, ${(0.62 * (1 - progress * 0.25)).toFixed(3)})`;
+            g.strokeStyle = `rgba(255, 58, 92, ${(0.64 * (1 - progress * 0.25)).toFixed(3)})`;
             g.lineWidth = 1.9;
             g.beginPath();
             g.moveTo(sx, sy);
@@ -553,53 +573,21 @@ export class SabotageCutscene {
         g.restore();
       }
 
-      // Beat 3: Morph into broken draft plane + 5 crimson iron-anchor seals slamming down!
+      // Scene 3: White-Model Rebirth — Soft white/silver awakening pulse around the stark White-Model glider!
       if (sec >= SabotageCutscene.T_MORPH && sec < SabotageCutscene.T_OATH) {
         const local = sec - SabotageCutscene.T_MORPH;
-        if (local < 0.22) {
-          const f = 1 - local / 0.22;
-          g.fillStyle = `rgba(255, 235, 190, ${(f * 0.38).toFixed(3)})`;
+        if (local < 0.28) {
+          const f = 1 - local / 0.28;
+          g.fillStyle = `rgba(248, 250, 255, ${(f * 0.48).toFixed(3)})`;
           g.fillRect(0, 0, w, h);
         }
         const vig = g.createRadialGradient(cx, cy, Math.min(w, h) * 0.18, cx, cy, Math.max(w, h) * 0.65);
-        vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        vig.addColorStop(1, 'rgba(12, 16, 30, 0.64)');
+        vig.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
+        vig.addColorStop(1, 'rgba(10, 15, 28, 0.62)');
         g.fillStyle = vig;
         g.fillRect(0, 0, w, h);
-
-        g.save();
-        g.font = '700 12px "Microsoft YaHei", "Segoe UI", sans-serif';
-        SEAL_KEYS.forEach((sealKey, i) => {
-          const label = t(sealKey);
-          const delay = i * 0.12;
-          if (local < delay) return;
-          const sp = Math.min(1, (local - delay) / 0.22);
-          const scale = 1.65 - 0.65 * sp;
-          const a = -Math.PI / 2 + (i / SEAL_KEYS.length) * Math.PI * 2;
-          const rx = Math.min(w * 0.3, 250);
-          const ry = Math.min(h * 0.22, 145);
-          const x = cx + Math.cos(a) * rx;
-          const y = cy + Math.sin(a) * ry;
-          g.save();
-          g.translate(x, y);
-          g.scale(scale, scale);
-          g.fillStyle = `rgba(180, 16, 42, ${(0.88 * sp).toFixed(3)})`;
-          g.strokeStyle = '#ffd27d';
-          g.lineWidth = 1.4;
-          g.beginPath();
-          g.roundRect(-66, -14, 132, 28, 999);
-          g.fill();
-          g.stroke();
-          g.fillStyle = '#fff3ea';
-          g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          g.fillText(label, 0, 0);
-          g.restore();
-        });
-        g.restore();
       }
 
-      // Shattering shield shards physics across Beats 2 & 3
       if (this.shards.length && sec >= SabotageCutscene.T_STRIKE && sec < SabotageCutscene.T_OATH) {
         const dtShard = 1 / 60;
         const fade = Math.max(0, 1 - (sec - SabotageCutscene.T_STRIKE) / 2.6);
@@ -648,7 +636,6 @@ export class SabotageCutscene {
     g.globalAlpha = Math.max(0, Math.min(1, alpha));
     g.translate(cx, cy);
 
-    // Tangled spaghetti-code tendrils
     g.strokeStyle = 'rgba(255, 46, 84, 0.55)';
     g.lineWidth = 2;
     for (let i = -3; i <= 3; i++) {
@@ -666,7 +653,6 @@ export class SabotageCutscene {
       g.stroke();
     }
 
-    // Dark emblem crest + glowing eyes of Lord Spaghetti
     const label = `☠ ${t('story.villainBadge')}`;
     g.font = '800 12.5px "Microsoft YaHei", "Segoe UI", sans-serif';
     const boxW = Math.max(248, g.measureText(label).width + 68);
@@ -679,7 +665,6 @@ export class SabotageCutscene {
     g.fill();
     g.stroke();
 
-    // Sinister glowing eyes flanking the crest
     for (const s of [-1, 1]) {
       g.fillStyle = '#ff2952';
       g.beginPath();

@@ -17,12 +17,14 @@ import {
   Quaternion,
   Raycaster,
   ShaderMaterial,
+  TorusGeometry,
   Vector2,
   Vector3,
   type Camera,
   type Material,
   type Object3D,
 } from 'three';
+import type { ArtifactSkinId } from '../progression/skins';
 import type { HardwareKind, ModuleId, OrigamiChimeraSpec } from '../spec/types';
 import { explainModule } from '../spec/index';
 import {
@@ -235,6 +237,8 @@ export class Assembler {
   private spec: OrigamiChimeraSpec | null = null;
   private geo: GliderGeometry | null = null;
   private theme: ThemeId = 'atelier';
+  private skinMode: ArtifactSkinId | null = null;
+  private readonly studioOverdriveHalo = new Group();
   private fiber: FiberTextures | null = null;
   private paperKey = '';
   private exploded = false;
@@ -262,6 +266,22 @@ export class Assembler {
     this.sheet.visible = false;
     this.sheet.userData.dna = 'paper';
     this.root.add(this.sheet);
+
+    // Compact celestial rings shown around the hovering plane in Studio when Hidden Tier 4 Overdrive is active.
+    const ringGold = new Mesh(
+      new TorusGeometry(0.46, 0.0032, 8, 128),
+      new MeshBasicMaterial({ color: '#ffd86b', transparent: true, opacity: 0.78, toneMapped: false }),
+    );
+    ringGold.rotation.set(1.28, 0, 0.32);
+    const ringCyan = new Mesh(
+      new TorusGeometry(0.54, 0.0028, 8, 128),
+      new MeshBasicMaterial({ color: '#6ff7ff', transparent: true, opacity: 0.68, toneMapped: false }),
+    );
+    ringCyan.rotation.set(0.95, 0, -0.48);
+    this.studioOverdriveHalo.position.set(0, 0.02, -0.06);
+    this.studioOverdriveHalo.visible = false;
+    this.studioOverdriveHalo.add(ringGold, ringCyan);
+    this.root.add(this.studioOverdriveHalo);
   }
 
   get exploding(): boolean {
@@ -288,19 +308,20 @@ export class Assembler {
 
   // ------------------------------------------------------------------ update from spec
 
-  update(spec: OrigamiChimeraSpec, code: string, title: string, silent = false): void {
+  update(spec: OrigamiChimeraSpec, code: string, title: string, silent = false, skinMode: ArtifactSkinId | null = this.skinMode): void {
     const t0 = performance.now();
     const prev = this.spec;
     this.spec = spec;
+    this.skinMode = skinMode;
     const geo = buildGlider(spec.appearance);
     this.geo = geo;
     const paper = spec.appearance.paper;
-    const paperKey = `${paper.variant}:${paper.tint}:${paper.fiberSeed}:${this.theme}`;
+    const paperKey = `${paper.variant}:${paper.tint}:${paper.fiberSeed}:${this.theme}:${skinMode ?? 'dna'}`;
     const paperChanged = paperKey !== this.paperKey;
     this.paperKey = paperKey;
     this.fiber = fiberTextures(paper.fiberSeed, 256);
 
-    this.atlas.draw({ code, spec, outlines: geo.outlines, theme: this.theme, title });
+    this.atlas.draw({ code, spec, outlines: geo.outlines, theme: this.theme, title, skinMode });
 
     const first = this.first;
     this.first = false;
@@ -327,12 +348,21 @@ export class Assembler {
     this.rebuildStitches(geo);
     if (silent) this.stage.debris.clear();
     this.syncHardware(geo, silent ? null : prev, first || silent);
-    this.fx.set(spec.appearance.aeroFx.trailStyle, this.theme, {
-      wingL: v3(geo.wingTips.L),
-      wingR: v3(geo.wingTips.R),
-      tail: v3(geo.tailTip),
-      nose: v3(geo.noseTip),
-    });
+    const shieldMat = this.hwMat.get('hex_shield');
+    if (shieldMat instanceof ShaderMaterial && shieldMat.uniforms.uColor) {
+      shieldMat.uniforms.uColor.value.set(skinMode === 'celestial_overdrive' ? '#f0abfc' : '#5fe0ff');
+    }
+    this.fx.set(
+      spec.appearance.aeroFx.trailStyle,
+      this.theme,
+      {
+        wingL: v3(geo.wingTips.L),
+        wingR: v3(geo.wingTips.R),
+        tail: v3(geo.tailTip),
+        nose: v3(geo.noseTip),
+      },
+      skinMode === 'celestial_overdrive',
+    );
     this.stage.setShadowFromTriangles(this.soup(geo));
     this.applyHighlight();
     this.stats = {
@@ -371,12 +401,32 @@ export class Assembler {
 
   private paperMaterial(flat: boolean): PaperMaterial {
     const p = this.spec!.appearance.paper;
-    return createPaperMaterial(p.variant, p.tint, this.atlas.texture, this.fiber!, flat, THEMES[this.theme].accents[0]);
+    const rimCol = this.skinMode === 'celestial_overdrive' ? '#f0abfc' : THEMES[this.theme].accents[0];
+    const mat = createPaperMaterial(p.variant, p.tint, this.atlas.texture, this.fiber!, flat, rimCol);
+    if (this.skinMode === 'white_model') {
+      mat.userData.uniforms.uPaperBase.value.set('#f7f8fa');
+      mat.roughness = 0.96;
+      mat.sheen = 0;
+      mat.clearcoat = 0;
+      mat.emissiveIntensity = 0;
+    } else if (this.skinMode === 'celestial_overdrive') {
+      mat.userData.uniforms.uPaperBase.value.set('#120a2a');
+      mat.sheenColor.set('#ffd86b');
+      mat.clearcoat = 0.42;
+      mat.emissive.set('#a855f7');
+      mat.emissiveIntensity = 0.22;
+    }
+    return mat;
   }
 
   private materialFor(part: MeshData): Material {
     if (part.material === 'paper') return this.paperMaterial(part.flatShading);
-    const base = stockBase(this.spec!.appearance.paper.variant, this.spec!.appearance.paper.tint);
+    const base =
+      this.skinMode === 'white_model'
+        ? '#f5f6f8'
+        : this.skinMode === 'celestial_overdrive'
+          ? '#160d33'
+          : stockBase(this.spec!.appearance.paper.variant, this.spec!.appearance.paper.tint);
     return partMaterial(part.material, base, this.fiber!);
   }
 
@@ -485,7 +535,13 @@ export class Assembler {
     const count = runs.reduce((a, r) => a + r.centers.length, 0) * 2;
     const box = new BoxGeometry(0.012, 0.0011, 0.0011);
     const inst = new InstancedMesh(box, this.stitchMat, count);
-    this.stitchMat.color.set(THEMES[this.theme].stitch).multiplyScalar(1.7);
+    if (this.skinMode === 'white_model') {
+      this.stitchMat.color.set('#cfd6e2');
+    } else if (this.skinMode === 'celestial_overdrive') {
+      this.stitchMat.color.set('#ffd86b').multiplyScalar(2.1);
+    } else {
+      this.stitchMat.color.set(THEMES[this.theme].stitch).multiplyScalar(1.7);
+    }
     const m = new Matrix4();
     const q = new Quaternion();
     const basis = new Matrix4();
@@ -770,8 +826,14 @@ export class Assembler {
       0.03 * Math.sin(t * 0.7) * motion + upRoll,
     );
     if (!this.flying && !this.stage.isWidgetMode) this.stage.followShadow(0, -0.08, this.root.rotation.y, bob);
-    // Keep the Code Studio floating companion strictly clean (plane only, no trailing wake); show trail preview on the full-screen workbench.
-    this.fx.group.visible = !this.flying && !this.stage.isWidgetMode;
+    // Tier 1 `white_model` stays a pure minimalist white paper plane (no ribbons); Studio widget shows compact Overdrive rings when Tier 4 is active.
+    this.fx.group.visible = !this.flying && !this.stage.isWidgetMode && this.skinMode !== 'white_model';
+    const showStudioHalo = !this.flying && this.stage.isWidgetMode && this.skinMode === 'celestial_overdrive';
+    this.studioOverdriveHalo.visible = showStudioHalo;
+    if (showStudioHalo) {
+      this.studioOverdriveHalo.children[0]!.rotation.y = t * 0.45;
+      this.studioOverdriveHalo.children[1]!.rotation.y = -t * 0.36;
+    }
 
     const step = Math.min(dt, 1 / 20);
     for (const n of this.nodes.values()) {
@@ -792,7 +854,8 @@ export class Assembler {
         n.scale.step(step);
       }
       n.rim.step(step);
-      for (const mat of n.paper) mat.userData.uniforms.uRim.value = n.rim.x;
+      const baseRim = this.skinMode === 'celestial_overdrive' ? Math.max(n.rim.x, 0.52 + 0.2 * Math.sin(t * 2.4)) : n.rim.x;
+      for (const mat of n.paper) mat.userData.uniforms.uRim.value = baseRim;
       for (const hw of n.hw.values()) {
         hw.out.target = ex ? HW_EXPLODE : 0;
         if (!still) {

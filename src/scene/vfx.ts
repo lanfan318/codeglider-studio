@@ -354,6 +354,7 @@ export class TrailFx {
   private ribbons: Ribbon[] = [];
   private updaters: ((t: number) => void)[] = [];
   private style: TrailStyle | null = null;
+  private overdrive = false;
   private theme: ThemeId = 'atelier';
   private disposables: { dispose(): void }[] = [];
   private lastArc = -1;
@@ -362,8 +363,8 @@ export class TrailFx {
     this.group.name = 'trail-fx';
   }
 
-  set(style: TrailStyle, theme: ThemeId, next: FxAnchors): void {
-    if (style === this.style && theme === this.theme && this.group.children.length) {
+  set(style: TrailStyle, theme: ThemeId, next: FxAnchors, overdrive = false): void {
+    if (style === this.style && overdrive === this.overdrive && theme === this.theme && this.group.children.length) {
       this.retarget(next);
       return;
     }
@@ -372,8 +373,9 @@ export class TrailFx {
     const anchors: FxAnchors = { wingL: next.wingL.clone(), wingR: next.wingR.clone(), tail: next.tail.clone(), nose: next.nose.clone() };
     this.anchors = anchors;
     this.style = style;
+    this.overdrive = overdrive;
     this.theme = theme;
-    const staff = theme === 'monument';
+    const staff = theme === 'monument' && !overdrive;
     const jade = '#1fb58f';
     const ribbon = (anchor: Vector3, o: Partial<Ribbon['opts']> & { colorA: string; colorB: string }): void => {
       const r = new Ribbon(anchor, { length: 2.2, width: 0.03, amp: 0.1, phase: 0, twist: 2.4, ...o });
@@ -386,6 +388,18 @@ export class TrailFx {
       this.group.add(r.mesh);
       this.disposables.push(r.mesh.geometry, r.material);
     };
+    if (overdrive) {
+      // Hidden Tier 4 Transcendent Overdrive: Quadruple Prismatic Aurora Ribbons + Celestial Halo + Notes + Chevrons + Live Astral Arcs!
+      ribbon(anchors.wingL, { colorA: '#ffd86b', colorB: '#5ff5ff', length: 2.75, width: 0.044, amp: 0.11, phase: 0.4, twist: 3.8 });
+      ribbon(anchors.wingR, { colorA: '#ffd86b', colorB: '#5ff5ff', length: 2.75, width: 0.044, amp: 0.11, phase: 2.2, twist: 3.8 });
+      ribbon(anchors.tail, { colorA: '#e879f9', colorB: '#ffd86b', length: 2.9, width: 0.052, amp: 0.09, phase: 3.9, twist: 4.6 });
+      ribbon(anchors.nose, { colorA: '#6ff7ff', colorB: '#c084fc', length: 1.85, width: 0.022, amp: 0.05, phase: 1.5, twist: 5.2 });
+      this.overdriveCrown(anchors);
+      this.notes(anchors);
+      this.chevrons(anchors);
+      this.vortexArcs(anchors);
+      return;
+    }
     switch (style) {
       case 'gold_notes': {
         ribbon(anchors.wingL, { colorA: '#5fd8ff', colorB: '#e6b84f', phase: 0.3 });
@@ -587,6 +601,63 @@ export class TrailFx {
     void a;
   }
 
+  /** Hidden Tier 4 Transcendent Crown: 4 prismatic counter-rotating celestial rings + 8 starlight orbs! */
+  private overdriveCrown(_a: FxAnchors): void {
+    const colors = ['#ffd86b', '#5ff5ff', '#e879f9', '#ffe89e'];
+    const defs: [number, number, number, number][] = [
+      [0.58, 1.32, 0.28, 0],
+      [0.72, 0.96, -0.52, 1],
+      [0.46, 1.52, 0.92, 2],
+      [0.84, 1.57, 0.0, 3],
+    ];
+    const rings: Mesh[] = [];
+    for (const [r, tx, tz, ci] of defs) {
+      const mat = new MeshBasicMaterial({
+        color: new Color(colors[ci]!).multiplyScalar(1.35),
+        transparent: true,
+        opacity: 0.72,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const g = new TorusGeometry(r, 0.0034, 8, 160);
+      const m = new Mesh(g, mat);
+      m.rotation.set(tx, 0, tz);
+      m.position.set(0, 0.03, -0.08);
+      glow(m);
+      this.group.add(m);
+      rings.push(m);
+      this.disposables.push(g, mat);
+    }
+    const orbGeo = new IcosahedronGeometry(0.013, 1);
+    const orbMat = new MeshBasicMaterial({ color: new Color('#fff3b0').multiplyScalar(2.1), toneMapped: false });
+    const orbs = new InstancedMesh(orbGeo, orbMat, 8);
+    orbs.instanceMatrix.setUsage(DynamicDrawUsage);
+    glow(orbs);
+    this.group.add(orbs);
+    this.disposables.push(orbGeo, orbMat);
+
+    const m4 = new Matrix4();
+    const q = new Quaternion();
+    const one = new Vector3(1, 1, 1);
+    const v = new Vector3();
+    this.updaters.push((t) => {
+      rings.forEach((r, i) => {
+        r.rotation.y = t * (0.32 + 0.11 * i) * (i % 2 ? -1 : 1);
+      });
+      for (let i = 0; i < 8; i++) {
+        const idx = i % defs.length;
+        const ring = rings[idx]!;
+        const rad = defs[idx]![0];
+        const ang = t * (0.85 + 0.14 * i) + i * 1.57;
+        v.set(Math.cos(ang) * rad, Math.sin(ang) * rad, 0).applyEuler(ring.rotation).add(ring.position);
+        m4.compose(v, q, one);
+        orbs.setMatrixAt(i, m4);
+      }
+      orbs.instanceMatrix.needsUpdate = true;
+    });
+  }
+
   private glitch(a: FxAnchors): void {
     // Subtle warm coral/amber flutter wind-streaks (no dark charcoal smoke blobs).
     const plane = new PlaneGeometry(1, 1);
@@ -631,5 +702,6 @@ export class TrailFx {
     this.updaters = [];
     this.group.clear();
     this.style = null;
+    this.overdrive = false;
   }
 }

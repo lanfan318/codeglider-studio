@@ -13,13 +13,19 @@ import type { ImportedFile } from './import/github';
 import { getMission, MAX_MISSION_ASSISTS, MISSIONS, type MissionDef } from './missions/index';
 import { getPreset, PRESETS } from './presets/index';
 import {
+  activeSkinOf,
   ALL_COLLECTIBLES,
+  applySkinAppearance,
   artifactRecoveryPct,
   emptyProgress,
+  getArtifactSkin,
+  highestUnlockedSkin,
+  isArtifactSkinUnlocked,
   parseProgress,
   rankOf,
   recordEvent,
   sanitizePilotName,
+  type ArtifactSkinId,
   type ProgressDelta,
   type ProgressState,
 } from './progression/index';
@@ -134,7 +140,7 @@ syncRedPen(defaults.lang);
 
 const state = {
   screen: resolveInitialScreen(progress) as GameScreen,
-  prologueStep: (!hasExplicitTarget && !progress.prologueDone ? (progress.pilotName ? 'peak' : 'name') : 'off') as PrologueStep,
+  prologueStep: (!hasExplicitTarget && !progress.prologueDone ? 'name' : 'off') as PrologueStep,
   route: routeInit.route as AppRoute,
   presetId: defaults.preset as string | null,
   fileName: null as string | null,
@@ -215,32 +221,76 @@ const cutscene = new SabotageCutscene({
     stage?.setWidgetMode(false);
     stage?.setLeftInset(0);
     stage?.resize();
+    synth.chime();
+  },
+  onPeakMotion: (sec) => {
+    if (!stage) return;
+    stage.anchor.position.set(
+      Math.sin(sec * 1.9) * 0.11,
+      0.03 + Math.sin(sec * 2.6) * 0.035,
+      Math.sin(sec * 1.2) * 0.06,
+    );
+    stage.anchor.rotation.set(
+      -0.04 * Math.cos(sec * 2.1),
+      Math.sin(sec * 1.4) * 0.18,
+      -Math.cos(sec * 1.9) * 0.2,
+    );
   },
   onSabotageStrike: () => {
+    if (stage) {
+      stage.anchor.position.set(0, 0, 0);
+      stage.anchor.rotation.set(0, 0, 0);
+    }
     synth.unlock();
     synth.sabotageImpact();
     stage?.triggerShake(0.056, 1.35, true);
     setExplode(true);
   },
-  onDegradeMorph: () => {
+  onDegradeToWhiteModel: () => {
+    if (stage) {
+      stage.anchor.position.set(0, 0, 0);
+      stage.anchor.rotation.set(0, 0, 0);
+    }
     synth.shatterAndClink();
     setExplode(false);
     const starterMission = MISSIONS[0]!;
-    const brokenSpec = buildSpec(starterMission.starterCode, { language: starterMission.language });
-    state.stageSpec = brokenSpec;
+    const rawBroken = buildSpec(starterMission.starterCode, { language: starterMission.language });
+    const whiteBroken = applySkinAppearance(rawBroken, 'white_model');
+    state.stageSpec = whiteBroken;
     labelCache = new Map();
-    assembler?.update(brokenSpec, starterMission.starterCode, starterMission.fileName, false);
-    hud.setTelemetry(brokenSpec, brokenSpec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
+    assembler?.update(whiteBroken, starterMission.starterCode, starterMission.fileName, false, 'white_model');
+    hud.setTelemetry(whiteBroken, whiteBroken.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
     stage?.triggerShake(0.034, 0.7, false);
   },
   onRebornOath: () => {
     synth.rebornOath();
   },
   onComplete: () => {
+    if (stage) {
+      stage.anchor.position.set(0, 0, 0);
+      stage.anchor.rotation.set(0, 0, 0);
+    }
     setExplode(false);
     completePrologueAndStartGrowth(true);
   },
 });
+
+function selectArtifactSkin(skinId: ArtifactSkinId): void {
+  const def = getArtifactSkin(skinId);
+  if (!isArtifactSkinUnlocked(progress, skinId)) {
+    showToast(`🔒 ${t(def.unlockRuleKey)}`, 2800);
+    return;
+  }
+  progress.equippedSkin = skinId;
+  saveProgress();
+  if (state.code) {
+    rebuild(state.code, false);
+    assembler?.playUpgrade();
+    synth.chime();
+  }
+  syncAllScreens();
+  showToast(`✨ ${t('skin.equippedToast', { name: t(def.nameKey) })}`, 2200);
+}
 
 function setPilotName(rawName: string, toastFeedback = false): void {
   const clean = sanitizePilotName(rawName) || t('story.defaultName');
@@ -280,25 +330,22 @@ const screens = new GameScreens({
   },
   onStartCurrent: () => launchOwn(),
   onConfirmPilotName: (name) => {
+    // Act 1 -> Act 2: Immediately play the Opening Story Animation right after confirming name!
     synth.unlock();
     setPilotName(name, false);
-    state.prologueStep = 'peak';
-    syncAllScreens();
-    assembler?.playUpgrade();
-    synth.chime();
-    showToast(t('story.pact.boundToast', { name: progress.pilotName }), 2600);
+    state.prologueStep = 'off';
+    startSabotageCutscene();
   },
   onEditPilotName: () => {
     if (state.screen === 'lobby' && isPrologueActive()) {
-      state.prologueStep = 'name';
       syncAllScreens();
     } else {
       nameModal.open();
     }
   },
-  onLaunchPrologue: () => launchPrologue(),
+  onSelectArtifactSkin: (skinId) => selectArtifactSkin(skinId),
   onPlaySabotageAnim: () => startSabotageCutscene(),
-  onSkipPrologue: () => completePrologueAndStartGrowth(false),
+  onSkipPrologue: () => completePrologueAndStartGrowth(true),
   onReplayPrologue: () => {
     state.prologueStep = 'name';
     setScreen('lobby');
@@ -375,6 +422,7 @@ const inspector = new Inspector(
       saveProgress();
       inspector.setTutorialStep(0);
     },
+    onSelectArtifactSkin: (skinId) => selectArtifactSkin(skinId),
   },
   defaults.mode === 'classroom' ? 'pseudo' : 'code',
 );
@@ -554,9 +602,9 @@ function syncStageViewport(): void {
     stage.setLeftInset(0);
     stage.setWidgetMode(true);
   } else if (state.screen === 'lobby') {
-    if (course) course.group.visible = true;
+    if (course) course.group.visible = !isPrologueActive();
     stage.setWidgetMode(false);
-    stage.setLeftInset(LOBBY_INSET);
+    stage.setLeftInset(isPrologueActive() ? 0 : LOBBY_INSET);
   } else if (state.screen === 'showroom') {
     if (course) course.group.visible = true;
     stage.setWidgetMode(false);
@@ -574,7 +622,7 @@ function previewShowroomSkin(skin: ShowroomSkin): void {
   const spec = buildShowroomSpec(skin);
   state.stageSpec = spec;
   labelCache = new Map();
-  assembler?.update(spec, skin.code, `${skin.id}.${skin.language === 'typescript' ? 'ts' : 'py'}`, true);
+  assembler?.update(spec, skin.code, `${skin.id}.${skin.language === 'typescript' ? 'ts' : 'py'}`, true, skin.skinMode);
   hud.setTelemetry(spec, spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
   hud.setFlightMode('workbench', true);
   synth.rustle();
@@ -583,9 +631,10 @@ function previewShowroomSkin(skin: ShowroomSkin): void {
 /** Restores the player's own glider onto the 3D stage when leaving Showroom. */
 function restoreOwnGlider(): void {
   if (!state.spec) return;
+  const curSkin = activeSkinOf(progress);
   state.stageSpec = state.spec;
   labelCache = new Map();
-  assembler?.update(state.spec, state.code, state.title, true);
+  assembler?.update(state.spec, state.code, state.title, true, curSkin);
   hud.setTelemetry(state.spec, assembler?.paperclips ?? state.spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
   hud.setFlightMode('workbench', false);
 }
@@ -650,8 +699,9 @@ function applyMissionAssist(): void {
 function rebuild(code: string, fromUserEdit = false, forceCeremony = false): void {
   const prevHash = state.spec?.sourceHash;
   const prevTotal = state.spec?.total ?? 0;
+  const curSkin = activeSkinOf(progress);
   const { spec: rawSpec, facts } = buildSpecWithFacts(code, { language: state.language });
-  const spec: OrigamiChimeraSpec = { ...rawSpec, appearance: rawSpec.base };
+  const spec: OrigamiChimeraSpec = applySkinAppearance(rawSpec, curSkin);
   state.spec = spec;
   state.facts = facts;
   state.code = code;
@@ -673,7 +723,7 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
 
   if (state.screen !== 'showroom' && !(state.screen === 'lobby' && isPrologueActive())) {
     state.stageSpec = spec;
-    assembler?.update(spec, code, state.title, !fromUserEdit);
+    assembler?.update(spec, code, state.title, !fromUserEdit, curSkin);
     hud.setTelemetry(spec, assembler?.paperclips ?? spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
   }
   synth.setDirectiveMute(MUTE_DIRECTIVE.test(code));
@@ -1024,7 +1074,7 @@ function launchPrologue(): void {
     saveProgress();
     syncHangarPill();
   }
-  state.prologueStep = 'peak';
+  state.prologueStep = 'off';
   const royalSkin = SHOWROOM_SKINS[0]!;
   previewShowroomSkin(royalSkin);
   const spec = state.stageSpec;
@@ -1062,13 +1112,12 @@ function launchTrial(skin: ShowroomSkin): void {
 }
 
 function launch(): void {
-  if ((state.screen === 'lobby' && isPrologueActive()) || flight.prologue) {
-    if (state.prologueStep === 'name') {
-      const inp = document.querySelector<HTMLInputElement>('#pilot-name-input');
-      setPilotName(inp?.value ?? progress.pilotName, false);
-      state.prologueStep = 'peak';
-      syncAllScreens();
-    }
+  if (state.screen === 'lobby' && isPrologueActive()) {
+    const inp = document.querySelector<HTMLInputElement>('#pilot-name-input');
+    setPilotName(inp?.value ?? progress.pilotName, false);
+    state.prologueStep = 'off';
+    startSabotageCutscene();
+  } else if (flight.prologue) {
     launchPrologue();
   } else if (state.screen === 'showroom' || flight.trialSkin) launchTrial(flight.trialSkin ?? screens.activeSkin);
   else launchOwn();
@@ -1121,6 +1170,7 @@ function land(): void {
       ? activeMission.evaluate(state.code, state.facts, state.spec, tr)
       : null;
   if (state.spec) {
+    const prevSkin = highestUnlockedSkin(progress);
     const delta = recordEvent(progress, {
       spec: state.spec,
       landedFlight: { crashed: tr.crashed, distanceM: tr.distanceM, ghostDelta },
@@ -1129,6 +1179,13 @@ function land(): void {
           ? { missionId: activeMission.id, stars: missionEval.stars, totalMissions: MISSIONS.length }
           : undefined,
     });
+    const nextSkin = highestUnlockedSkin(progress);
+    if (nextSkin !== prevSkin && (!progress.equippedSkin || progress.equippedSkin === prevSkin)) {
+      progress.equippedSkin = nextSkin;
+      saveProgress();
+      rebuild(state.code, false);
+      showToast(`🌌 ${t('skin.awakenedToast', { name: t(getArtifactSkin(nextSkin).nameKey) })}`, 4200);
+    }
     applyProgressDelta(delta, true);
     if (state.facts) inspector.setRouteState(state.route, activeMission, missionEval, progress);
     syncAllScreens();
@@ -1450,6 +1507,9 @@ if (autoLaunch) launch();
   prologueStep: () => state.prologueStep,
   pilotName: () => progress.pilotName,
   setPilotName: (n: string) => setPilotName(n, false),
+  activeSkin: () => activeSkinOf(progress),
+  equipSkin: (id: ArtifactSkinId) => selectArtifactSkin(id),
+  toggleTeacherUnlock,
   recoveryPct: () => artifactRecoveryPct(progress),
   completePrologue: () => completePrologueAndStartGrowth(true),
   tutorialStep: () => inspector.currentTutorialStep,

@@ -3,6 +3,7 @@
 // Region layout: src/scene/geometry/types.ts (ATLAS_REGIONS). Rules: visual-craft.md 5-7.
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
 import { mulberry32 } from '../../analysis/hash';
+import type { ArtifactSkinId } from '../../progression/skins';
 import type { OrigamiChimeraSpec, PaperVariant } from '../../spec/types';
 import { ATLAS_REGIONS, ATLAS_SIZE, type AtlasOutline, type AtlasRegionId } from '../geometry/types';
 import type { ThemeId } from '../themes';
@@ -35,9 +36,42 @@ export interface AtlasInput {
   outlines: AtlasOutline[];
   theme: ThemeId;
   title: string;
+  skinMode?: ArtifactSkinId | null;
 }
 
 type Palette = Record<TokenKind, string> & { accent: string; accent2: string };
+
+const WHITE_MODEL_PAL: Palette = {
+  plain: '#6e7787',
+  kw: '#596273',
+  str: '#737c8c',
+  com: '#969fae',
+  num: '#5f6878',
+  def: '#4c5565',
+  fn: '#5f6878',
+  type: '#6e7787',
+  dec: '#6e7787',
+  self: '#5f6878',
+  op: '#7d8696',
+  accent: '#b8c0cc',
+  accent2: '#d5dbe4',
+};
+
+const OVERDRIVE_PAL: Palette = {
+  plain: '#f3e8ff',
+  kw: '#ffd86b',
+  str: '#6ff7ff',
+  com: '#a78bfa',
+  num: '#ff9de2',
+  def: '#fff1ad',
+  fn: '#7fe7ff',
+  type: '#d8b4fe',
+  dec: '#ffd86b',
+  self: '#f472b6',
+  op: '#e9d5ff',
+  accent: '#ffd86b',
+  accent2: '#6ff7ff',
+};
 
 const INK: Record<PaperVariant, Palette> = {
   ivory_gold: { plain: '#1a2030', kw: '#4a1d5e', str: '#2c4a10', com: '#5c4c30', num: '#6e360a', def: '#0c2f66', fn: '#163c58', type: '#5e2216', dec: '#5e4406', self: '#55243f', op: '#352818', accent: '#b8892e', accent2: '#d6b25e' },
@@ -135,19 +169,25 @@ export class InkAtlas {
     const t0 = performance.now();
     const { ctx } = this;
     const spec = input.spec;
+    const skinMode = input.skinMode ?? null;
     const variant = spec.appearance.paper.variant;
-    const pal = INK[variant];
-    const base = stockBase(variant, spec.appearance.paper.tint);
+    const pal = skinMode === 'white_model' ? WHITE_MODEL_PAL : skinMode === 'celestial_overdrive' ? OVERDRIVE_PAL : INK[variant];
+    const base =
+      skinMode === 'white_model'
+        ? '#f6f7f9'
+        : skinMode === 'celestial_overdrive'
+          ? '#0e0924'
+          : stockBase(variant, spec.appearance.paper.tint);
     const rng = mulberry32((spec.appearance.paper.fiberSeed ^ 0xa71a5) >>> 0);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
-    this.paperGrain(variant, rng);
+    this.paperGrain(skinMode === 'celestial_overdrive' ? 'obsidian_copper' : variant, rng);
 
     const wings = input.outlines.filter((o) => o.region === 'wingL' || o.region === 'wingR');
-    for (const o of wings) this.wingArtwork(o, variant, pal, base, rng);
+    for (const o of wings) this.wingArtwork(o, variant, pal, base, rng, skinMode);
     this.keelBand(input, pal);
     this.tailArt(spec, variant, pal);
 
@@ -183,12 +223,72 @@ export class InkAtlas {
     }
   }
 
-  private wingArtwork(o: AtlasOutline, variant: PaperVariant, pal: Palette, base: string, rng: () => number): void {
+  private wingArtwork(
+    o: AtlasOutline,
+    variant: PaperVariant,
+    pal: Palette,
+    base: string,
+    rng: () => number,
+    skinMode: ArtifactSkinId | null = null,
+  ): void {
     const { ctx } = this;
     const [x0, y0, x1, y1] = bbox(o.polygon);
     ctx.save();
     polyPath(ctx, o.polygon);
     ctx.clip();
+    if (skinMode === 'white_model') {
+      // Tier 1 Starter: Stark minimalist plain white-model paper airplane (纯白素模纸飞机)
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, '#fbfcfd');
+      g.addColorStop(1, '#eceff4');
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      polyPath(ctx, o.polygon);
+      ctx.strokeStyle = 'rgba(160, 170, 186, 0.45)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (skinMode === 'celestial_overdrive') {
+      // Tier 4 Hidden Transcendent Skin: Deep Astral Cosmos + 24K Gold & Cyan Star-Circuitry!
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, '#0b061d');
+      g.addColorStop(0.52, '#22104a');
+      g.addColorStop(1, '#0b2242');
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Pinpoint starfield + golden constellations
+      for (let i = 0; i < 95; i++) {
+        const sx = x0 + rng() * (x1 - x0);
+        const sy = y0 + rng() * (y1 - y0);
+        const sr = 0.9 + rng() * 2.1;
+        ctx.fillStyle = i % 3 === 0 ? `rgba(111,247,255,${0.4 + rng() * 0.55})` : `rgba(255,218,110,${0.4 + rng() * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Radiant golden & cyan sacred geometry arcs
+      const rootX = o.region === 'wingL' ? x1 : x0;
+      const midY = (y0 + y1) / 2;
+      for (let i = 0; i < 5; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 216, 107, 0.48)' : 'rgba(111, 247, 255, 0.42)';
+        ctx.lineWidth = i % 2 === 0 ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.arc(rootX, midY, 85 + i * 92, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      this.filigree(o, '#ffd86b', base);
+      polyPath(ctx, o.polygon);
+      ctx.shadowColor = '#e879f9';
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = '#ffd86b';
+      ctx.lineWidth = 6.5;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.restore();
+      return;
+    }
     switch (variant) {
       case 'ivory_gold': {
         const g = ctx.createRadialGradient((x0 + x1) / 2, (y0 + y1) / 2, 40, (x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) * 0.75);

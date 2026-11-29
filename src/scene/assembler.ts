@@ -344,10 +344,13 @@ export class Assembler {
       tail: v3(geo.tailTip),
       nose: v3(geo.noseTip),
     };
+    // Only suppress the 3D SkinKit for raw unskinned wrecks (Showroom Chaos Wreck / Free Lab broken code)
+    // or Stage 1 broken starter plane — NEVER hide an earned Stage 2–6 Artifact Skin Kit!
     const isWreck =
-      spec.appearance.wings.variant === 'ragged_scrap' ||
-      spec.appearance.nose.variant === 'crushed' ||
-      spec.appearance.aeroFx.trailStyle === 'glitch_smoke';
+      (!skinMode || skinMode === 'white_model') &&
+      (spec.appearance.wings.variant === 'ragged_scrap' ||
+        spec.appearance.nose.variant === 'crushed' ||
+        spec.appearance.aeroFx.trailStyle === 'glitch_smoke');
     this.skinKit.sync(skinMode, this.theme, anchors, isWreck);
     this.fx.set(spec.appearance.aeroFx.trailStyle, this.theme, anchors, skinMode, this.skinKit.bitWingTips);
     this.stage.setShadowFromTriangles(this.soup(geo));

@@ -6,7 +6,7 @@
 // 5. `royal_zenith`        — Stage 5 (Matrix): Past-life peak 24K Royal Gold `Pro-Max-Ultra` (皇家鎏金)
 // 6. `celestial_overdrive` — Stage 6 (Sanctum, Hidden): Transcendent 6-bit-wing starcraft (太虚星穹 ∞)
 import type { OrigamiChimeraSpec } from '../spec/types';
-import { artifactRecoveryPct, totalStarsOf, type ProgressState } from './index';
+import { artifactRecoveryPct, type ProgressState } from './index';
 
 export type ArtifactSkinId =
   | 'white_model'
@@ -119,19 +119,18 @@ export function isArtifactSkinUnlocked(state: ProgressState, id: ArtifactSkinId)
   if (id === 'white_model') return true;
   if (state.teacherUnlockAll) return true;
   const cleared = Object.values(state.missionStars).filter((s) => s >= 1).length;
-  const stars = totalStarsOf(state);
   const recovery = artifactRecoveryPct(state);
   switch (id) {
     case 'emerald_tempest':
-      return cleared >= 1 || stars >= 2 || recovery >= 15;
+      return cleared >= 1;
     case 'glacial_mach':
-      return cleared >= 2 || stars >= 5 || recovery >= 32;
+      return cleared >= 2;
     case 'cyber_vanguard':
-      return cleared >= 3 || stars >= 8 || recovery >= 50;
+      return cleared >= 3;
     case 'royal_zenith':
-      return cleared >= 4 || stars >= 11 || recovery >= 70;
+      return cleared >= 4;
     case 'celestial_overdrive':
-      return (cleared >= 6 && ((state.missionStars['m6-royal-master'] ?? 0) >= 3 || stars >= 15)) || recovery >= 100;
+      return (state.missionStars['m6-royal-master'] ?? 0) >= 1 || cleared >= 6 || recovery >= 100;
   }
 }
 
@@ -171,10 +170,11 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
-          nose: b.nose.variant === 'crushed' ? b.nose : { ...b.nose, variant: 'ogive', crumple: 0 },
-          tail: b.tail.variant === 'torn_tail' ? b.tail : { ...b.tail, variant: 'twin_fin' },
-          paper: { ...b.paper, variant: 'ivory_gold', foil: 0.45, tint: 'jade' },
-          aeroFx: { ...b.aeroFx, trailStyle: b.aeroFx.trailStyle === 'glitch_smoke' ? 'glitch_smoke' : 'gold_notes' },
+          nose: { ...b.nose, variant: 'ogive', crumple: 0 },
+          wings: { ...b.wings, variant: 'royal_glider', damage: 0 },
+          tail: { ...b.tail, variant: 'twin_fin' },
+          paper: { ...b.paper, variant: 'ivory_gold', foil: 0.45, crumple: 0, stain: 0, tint: 'jade' },
+          aeroFx: { ...b.aeroFx, trailStyle: 'gold_notes' },
         },
       };
     case 'glacial_mach':
@@ -182,11 +182,11 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
-          nose: b.nose.variant === 'crushed' ? b.nose : { ...b.nose, variant: 'needle', crumple: 0 },
-          wings: b.wings.variant === 'ragged_scrap' ? b.wings : { ...b.wings, variant: 'supersonic_dart', damage: 0 },
-          tail: b.tail.variant === 'torn_tail' ? b.tail : { ...b.tail, variant: 'single_fin' },
-          paper: { ...b.paper, variant: 'cobalt_blueprint', foil: 0.7, tint: 'sky' },
-          aeroFx: { ...b.aeroFx, trailStyle: b.aeroFx.trailStyle === 'glitch_smoke' ? 'glitch_smoke' : 'tesla_vortex' },
+          nose: { ...b.nose, variant: 'needle', crumple: 0 },
+          wings: { ...b.wings, variant: 'supersonic_dart', damage: 0 },
+          tail: { ...b.tail, variant: 'single_fin' },
+          paper: { ...b.paper, variant: 'cobalt_blueprint', foil: 0.7, crumple: 0, stain: 0, tint: 'sky' },
+          aeroFx: { ...b.aeroFx, trailStyle: 'tesla_vortex' },
         },
       };
     case 'cyber_vanguard':
@@ -194,16 +194,15 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
-          tail:
-            b.tail.variant === 'torn_tail'
-              ? b.tail
-              : {
-                  ...b.tail,
-                  variant: 'vortex_canard',
-                  canard: b.tail.canard ?? { span: 0.12, sweepDeg: 50, incidenceDeg: 3 },
-                },
-          paper: { ...b.paper, variant: 'cobalt_blueprint', tint: 'sky' },
-          aeroFx: { ...b.aeroFx, trailStyle: b.aeroFx.trailStyle === 'glitch_smoke' ? 'glitch_smoke' : 'tesla_vortex' },
+          nose: { ...b.nose, variant: 'needle', crumple: 0 },
+          wings: { ...b.wings, variant: 'supersonic_dart', damage: 0 },
+          tail: {
+            ...b.tail,
+            variant: 'vortex_canard',
+            canard: b.tail.canard ?? { span: 0.12, sweepDeg: 50, incidenceDeg: 3 },
+          },
+          paper: { ...b.paper, variant: 'cobalt_blueprint', foil: 0.85, crumple: 0, stain: 0, tint: 'sky' },
+          aeroFx: { ...b.aeroFx, trailStyle: 'tesla_vortex' },
         },
       };
     case 'royal_zenith':
@@ -211,11 +210,11 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
-          nose: b.nose.variant === 'crushed' ? b.nose : { ...b.nose, variant: 'needle', crumple: 0 },
-          wings: b.wings.variant === 'ragged_scrap' ? b.wings : { ...b.wings, variant: 'royal_glider', damage: 0 },
-          tail: b.tail.variant === 'torn_tail' ? b.tail : { ...b.tail, variant: 'twin_fin' },
-          paper: { ...b.paper, variant: 'ivory_gold', foil: 1, tint: 'gold' },
-          aeroFx: { ...b.aeroFx, trailStyle: b.aeroFx.trailStyle === 'glitch_smoke' ? 'glitch_smoke' : 'gold_notes' },
+          nose: { ...b.nose, variant: 'needle', crumple: 0 },
+          wings: { ...b.wings, variant: 'royal_glider', damage: 0 },
+          tail: { ...b.tail, variant: 'twin_fin' },
+          paper: { ...b.paper, variant: 'ivory_gold', foil: 1, crumple: 0, stain: 0, tint: 'gold' },
+          aeroFx: { ...b.aeroFx, trailStyle: 'gold_notes' },
         },
       };
     case 'celestial_overdrive': {
@@ -272,12 +271,9 @@ export function applySkinAppearance(spec: OrigamiChimeraSpec, skinId: ArtifactSk
         ...spec,
         appearance: {
           ...b,
-          nose: b.nose.variant === 'crushed' ? b.nose : { ...b.nose, variant: 'needle', crumple: 0 },
-          wings:
-            b.wings.variant === 'ragged_scrap'
-              ? b.wings
-              : { ...b.wings, variant: 'fractal_batwing', fractalDepth: 2, damage: 0 },
-          tail: b.tail.variant === 'torn_tail' ? b.tail : { ...b.tail, variant: 'twin_fin' },
+          nose: { ...b.nose, variant: 'needle', crumple: 0 },
+          wings: { ...b.wings, variant: 'fractal_batwing', fractalDepth: 2, damage: 0 },
+          tail: { ...b.tail, variant: 'twin_fin' },
           paper: { ...b.paper, variant: 'obsidian_copper', foil: 1, crumple: 0, stain: 0, tint: null },
           hardware: { items: extraItems.slice(0, 6), overflow: 0 },
           aeroFx: { ...b.aeroFx, trailStyle: 'gold_notes' },

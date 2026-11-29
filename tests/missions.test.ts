@@ -245,20 +245,25 @@ describe('Hangar progression, assist quota & dual-route defaults', () => {
     expect(highestUnlockedSkin(st)).toBe('royal_zenith');
     expect(isArtifactSkinUnlocked(st, 'celestial_overdrive')).toBe(false);
 
-    // Clear Stage 5 & 3★ Stage 6 -> awakens Hidden Skin 6 (`celestial_overdrive`)
+    // Clear Stage 5 & even 1★ Stage 6 -> awakens Hidden Skin 6 (`celestial_overdrive`)
     st.missionStars['m5-hex-shield'] = 2;
-    st.missionStars['m6-royal-master'] = 3;
+    st.missionStars['m6-royal-master'] = 1;
     expect(highestUnlockedSkin(st)).toBe('celestial_overdrive');
     expect(activeSkinOf(st)).toBe('celestial_overdrive');
 
-    // Applying any of the 6 skins changes `appearance` only, never `base` scores or flight distance!
-    const baseSpec = buildSpec(MISSIONS[0]!.starterCode, { language: 'python' });
+    // Applying any of the 6 skins changes `appearance` only, never `base` scores or flight distance —
+    // AND earned Skins 2–6 always project clean skin geometry/trails even onto buggy starter code!
+    const baseSpec = buildSpec(MISSIONS[1]!.starterCode, { language: 'python' });
     const baseDist = simulateFlight(baseSpec).distanceM;
     for (const sk of ARTIFACT_SKINS) {
       const dressed = applySkinAppearance(baseSpec, sk.id);
       expect(dressed.total, sk.id).toBe(baseSpec.total);
       expect(dressed.base, sk.id).toEqual(baseSpec.base);
       expect(simulateFlight(dressed).distanceM, sk.id).toBe(baseDist);
+      if (sk.id !== 'white_model') {
+        expect(dressed.appearance.wings.variant, sk.id).not.toBe('ragged_scrap');
+        expect(dressed.appearance.aeroFx.trailStyle, sk.id).not.toBe('glitch_smoke');
+      }
     }
     const overSpec = applySkinAppearance(baseSpec, 'celestial_overdrive');
     expect(overSpec.appearance.paper.variant).toBe('obsidian_copper');

@@ -118,6 +118,7 @@ export class Hud {
       trialSkinNameKey?: string;
       prologue?: boolean;
       pilotName?: string;
+      awakenedSkin?: { icon: string; nameKey: string; tierKey: string; descKey: string };
     } | null,
   ): void {
     const box = document.getElementById('result');
@@ -153,6 +154,7 @@ export class Hud {
 
     const pname = r.pilotName?.trim() || t('story.defaultName');
     const isGrandFinaleWin = !isPrologue && !isTrial && r.mission?.step === 6 && r.mission.eval.stars >= 1;
+    const isStage5Milestone = !isPrologue && !isTrial && !r.awakenedSkin && r.mission?.step === 5 && r.mission.eval.stars >= 1;
     if (prologueStory) {
       if (isPrologue) {
         prologueStory.innerHTML = `
@@ -167,6 +169,21 @@ export class Hud {
             <b>🌌 ${esc(t('story.finale.title', { name: pname }))}</b>
             <p>${fmtTip(t('story.finale.body', { name: pname }))}</p>
             <button id="result-watch-ascension" type="button" class="pill on" style="margin-top:8px">🌌 ${esc(t('cutscene.ascend.replayBtn'))}</button>
+          </div>`;
+        prologueStory.hidden = false;
+      } else if (r.awakenedSkin) {
+        const sk = r.awakenedSkin;
+        prologueStory.innerHTML = `
+          <div class="prologue-verdict coronation">
+            <b>${sk.icon} ${esc(t('result.skinAwakened', { name: t(sk.nameKey) }))}</b>
+            <p>${esc(t(sk.tierKey))} · ${esc(t(sk.descKey))}</p>
+          </div>`;
+        prologueStory.hidden = false;
+      } else if (isStage5Milestone) {
+        prologueStory.innerHTML = `
+          <div class="prologue-verdict coronation">
+            <b>⚡ ${esc(t('result.stage5GateTitle'))}</b>
+            <p>${esc(t('result.stage5GateBody'))}</p>
           </div>`;
         prologueStory.hidden = false;
       } else {

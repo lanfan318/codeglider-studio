@@ -25,6 +25,7 @@ import {
   rankOf,
   recordEvent,
   sanitizePilotName,
+  skinForStageStep,
   type ArtifactSkinId,
   type ProgressDelta,
   type ProgressState,
@@ -216,6 +217,7 @@ const widget = new WidgetController({
 });
 
 let pendingAscensionResult: Parameters<Hud['showResult']>[0] = null;
+let pendingSkinUpgradeCeremony = false;
 
 const cutscene = new SabotageCutscene({
   onPreparePeak: () => {
@@ -877,6 +879,11 @@ function loadMission(step: number, resetToStarter = false): void {
   setGhost({ track: simulateFlight(starterSpec), appearance: starterSpec.base, grade: starterSpec.grade });
   flight.autoGhost = true;
   syncStageRealm();
+  if (pendingSkinUpgradeCeremony) {
+    pendingSkinUpgradeCeremony = false;
+    assembler?.playUpgrade();
+    synth.chime();
+  }
 }
 
 function setRoute(route: AppRoute): void {
@@ -1250,8 +1257,10 @@ function land(): void {
     state.route === 'academy' && activeMission && state.spec && state.facts
       ? activeMission.evaluate(state.code, state.facts, state.spec, tr)
       : null;
+  let awakenedSkinId: ArtifactSkinId | null = null;
   if (state.spec) {
     const prevSkin = highestUnlockedSkin(progress);
+    const prevEquipped = activeSkinOf(progress);
     const delta = recordEvent(progress, {
       spec: state.spec,
       landedFlight: { crashed: tr.crashed, distanceM: tr.distanceM, ghostDelta },
@@ -1261,16 +1270,36 @@ function land(): void {
           : undefined,
     });
     const nextSkin = highestUnlockedSkin(progress);
-    if (nextSkin !== prevSkin && (!progress.equippedSkin || progress.equippedSkin === prevSkin)) {
-      progress.equippedSkin = nextSkin;
+    // Normal progression: any newly unlocked tier auto-equips immediately!
+    // Instructor/demo unlock mode: clearing Stage 1..4 or Stage 6 also steps the equipped skin 1:1 so every clear visibly evolves!
+    const stageClearSkin: ArtifactSkinId | null =
+      nextSkin !== prevSkin
+        ? nextSkin
+        : missionEval && activeMission && missionEval.stars >= 1
+          ? activeMission.step <= 4
+            ? skinForStageStep((activeMission.step + 1) as 1 | 2 | 3 | 4 | 5 | 6).id
+            : activeMission.step === 6
+              ? 'celestial_overdrive'
+              : null
+          : null;
+    if (missionEval && activeMission && missionEval.stars >= 1 && !progress.tutorialDone) {
+      progress.tutorialDone = true;
+      saveProgress();
+      inspector.setTutorialStep(0);
+    }
+    if (stageClearSkin && isArtifactSkinUnlocked(progress, stageClearSkin) && (nextSkin !== prevSkin || prevEquipped !== stageClearSkin)) {
+      progress.equippedSkin = stageClearSkin;
       saveProgress();
       rebuild(state.code, false);
-      showToast(`🌌 ${t('skin.awakenedToast', { name: t(getArtifactSkin(nextSkin).nameKey) })}`, 4200);
+      awakenedSkinId = stageClearSkin;
+      pendingSkinUpgradeCeremony = true;
+      showToast(`🌌 ${t('skin.awakenedToast', { name: t(getArtifactSkin(stageClearSkin).nameKey) })}`, 4200);
     }
     applyProgressDelta(delta, true);
     if (state.facts) inspector.setRouteState(state.route, activeMission, missionEval, progress);
     syncAllScreens();
   }
+  const awakenedDef = awakenedSkinId ? getArtifactSkin(awakenedSkinId) : null;
   const resultPayload: Parameters<Hud['showResult']>[0] = {
     grade: flight.grade,
     distanceM: tr.distanceM,
@@ -1278,6 +1307,9 @@ function land(): void {
     crashed: tr.crashed,
     ghostDelta,
     pilotName: progress.pilotName,
+    awakenedSkin: awakenedDef
+      ? { icon: awakenedDef.icon, nameKey: awakenedDef.nameKey, tierKey: awakenedDef.tierKey, descKey: awakenedDef.descKey }
+      : undefined,
     diagnosis: state.spec ? diagnoseFlight(state.spec, tr) : undefined,
     mission:
       missionEval && activeMission
@@ -1334,6 +1366,11 @@ function returnToWorkbench(snapCamera = false): void {
   stage.resize();
   hud.setDistance(0);
   synth.stopFlight();
+  if (pendingSkinUpgradeCeremony && !snapCamera) {
+    pendingSkinUpgradeCeremony = false;
+    assembler.playUpgrade();
+    synth.chime();
+  }
 }
 
 // ------------------------------------------------------------------ controls

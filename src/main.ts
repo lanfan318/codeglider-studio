@@ -21,7 +21,6 @@ import {
   getArtifactSkin,
   highestUnlockedSkin,
   isArtifactSkinUnlocked,
-  parseProgress,
   rankOf,
   recordEvent,
   sanitizePilotName,
@@ -89,43 +88,30 @@ function resolveInitialScreen(prog: ProgressState): GameScreen {
 const PROGRESS_KEY = 'cg.progress.v1';
 const DRAFTS_KEY = 'cg.missionDrafts.v1';
 
+/**
+ * Every fresh page load starts with a clean session (Stage 1 un-upgraded White Model, 3/3 assists,
+ * original broken starter code) — never inheriting stale prior-visit progress, drafts, or assist counts.
+ */
 function loadProgress(): ProgressState {
   try {
-    return parseProgress(localStorage.getItem(PROGRESS_KEY));
+    localStorage.removeItem(PROGRESS_KEY);
+    localStorage.removeItem(DRAFTS_KEY);
   } catch {
-    return emptyProgress();
+    // Ignore storage restrictions.
   }
+  return emptyProgress();
 }
 
 function saveProgress(): void {
-  try {
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
-  } catch {
-    // Ignore storage quota / sandbox restrictions.
-  }
+  // Intentionally session-only (in memory): keeps 1->6 progression smooth within a run without retaining old history on reload.
 }
 
 function loadDrafts(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(DRAFTS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const out: Record<string, string> = {};
-    if (parsed && typeof parsed === 'object') {
-      for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string') out[k] = v;
-    }
-    return out;
-  } catch {
-    return {};
-  }
+  return {};
 }
 
 function saveDrafts(): void {
-  try {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(missionDrafts));
-  } catch {
-    // Ignore storage quota / sandbox restrictions.
-  }
+  // Intentionally session-only (in memory).
 }
 
 let progress: ProgressState = loadProgress();
@@ -865,7 +851,9 @@ function loadMission(step: number, resetToStarter = false): void {
   syncRouteTabs();
   if (resetToStarter) {
     delete missionDrafts[m.id];
+    delete progress.missionAssistsUsed[m.id];
     saveDrafts();
+    saveProgress();
   }
   const code = resetToStarter ? m.starterCode : (missionDrafts[m.id] ?? m.starterCode);
   state.presetId = null;
@@ -1180,7 +1168,10 @@ function completePrologueAndStartGrowth(enterStage1 = true): void {
   state.prologueStep = 'off';
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   if (enterStage1) {
-    loadMission(1, !missionDrafts[MISSIONS[0]!.id]);
+    if (Object.values(progress.missionStars).filter((s) => s >= 1).length === 0) {
+      progress.equippedSkin = 'white_model';
+    }
+    loadMission(1, true);
     setScreen('studio');
     restoreOwnGlider();
     synth.clink();

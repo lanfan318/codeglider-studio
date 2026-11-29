@@ -6,7 +6,8 @@
 // 5. `royal_zenith`        — Stage 5 (Matrix): Past-life peak 24K Royal Gold `Pro-Max-Ultra` (皇家鎏金)
 // 6. `celestial_overdrive` — Stage 6 (Sanctum, Hidden): Transcendent 6-bit-wing starcraft (太虚星穹 ∞)
 import type { OrigamiChimeraSpec } from '../spec/types';
-import { artifactRecoveryPct, type ProgressState } from './index';
+import { MISSIONS } from '../missions/index';
+import type { ProgressState } from './index';
 
 export type ArtifactSkinId =
   | 'white_model'
@@ -118,20 +119,9 @@ export function skinForStageStep(step: 1 | 2 | 3 | 4 | 5 | 6): ArtifactSkinDef {
 export function isArtifactSkinUnlocked(state: ProgressState, id: ArtifactSkinId): boolean {
   if (id === 'white_model') return true;
   if (state.teacherUnlockAll) return true;
-  const cleared = Object.values(state.missionStars).filter((s) => s >= 1).length;
-  const recovery = artifactRecoveryPct(state);
-  switch (id) {
-    case 'emerald_tempest':
-      return cleared >= 1;
-    case 'glacial_mach':
-      return cleared >= 2;
-    case 'cyber_vanguard':
-      return cleared >= 3;
-    case 'royal_zenith':
-      return cleared >= 4;
-    case 'celestial_overdrive':
-      return (state.missionStars['m6-royal-master'] ?? 0) >= 1 || cleared >= 6 || recovery >= 100;
-  }
+  const rewardStep = id === 'celestial_overdrive' ? 6 : getArtifactSkin(id).stageStep - 1;
+  const mission = MISSIONS[rewardStep - 1]!;
+  return (state.missionStars[mission.id] ?? 0) >= 1;
 }
 
 export function unlockedSkinsOf(state: ProgressState): ArtifactSkinId[] {

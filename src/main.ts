@@ -102,20 +102,8 @@ function loadProgress(): ProgressState {
   return emptyProgress();
 }
 
-function saveProgress(): void {
-  // Intentionally session-only (in memory): keeps 1->6 progression smooth within a run without retaining old history on reload.
-}
-
-function loadDrafts(): Record<string, string> {
-  return {};
-}
-
-function saveDrafts(): void {
-  // Intentionally session-only (in memory).
-}
-
 let progress: ProgressState = loadProgress();
-let missionDrafts: Record<string, string> = loadDrafts();
+let missionDrafts: Record<string, string> = {};
 let activeMission: MissionDef | null = null;
 let booted = false;
 
@@ -186,7 +174,10 @@ try {
   course = new FlightCourse(stage.arcs);
   stage.scene.add(course.group);
 } catch (err) {
-  console.error(err);
+  console.warn('3D preview unavailable', err);
+  stage = null;
+  assembler = null;
+  course = null;
   $('fallback').hidden = false;
 }
 
@@ -300,15 +291,13 @@ const cutscene = new SabotageCutscene({
     pendingAscensionResult = null;
     if (isArtifactSkinUnlocked(progress, 'celestial_overdrive')) {
       progress.equippedSkin = 'celestial_overdrive';
-      saveProgress();
     }
     if (state.code) rebuild(state.code, false);
     syncAllScreens();
     syncStageViewport();
     stage?.resize();
-    if (res) {
-      hud.showResult(res);
-    }
+    if (res) hud.showResult(res);
+    else if (flight.mode === 'landed') hud.restoreResult();
   },
 });
 
@@ -319,7 +308,6 @@ function selectArtifactSkin(skinId: ArtifactSkinId): void {
     return;
   }
   progress.equippedSkin = skinId;
-  saveProgress();
   if (state.code) {
     rebuild(state.code, false);
     assembler?.playUpgrade();
@@ -332,7 +320,6 @@ function selectArtifactSkin(skinId: ArtifactSkinId): void {
 function setPilotName(rawName: string, toastFeedback = false): void {
   const clean = sanitizePilotName(rawName) || t('story.defaultName');
   progress.pilotName = clean;
-  saveProgress();
   syncHangarPill();
   if (state.spec && state.facts) {
     const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
@@ -349,7 +336,6 @@ function startSabotageCutscene(): void {
   synth.unlock();
   if (!progress.pilotName) {
     progress.pilotName = t('story.defaultName');
-    saveProgress();
     syncHangarPill();
   }
   if (flight.mode !== 'workbench') returnToWorkbench(true);
@@ -358,13 +344,13 @@ function startSabotageCutscene(): void {
   state.screen = 'lobby';
   syncScreenDom();
   cutscene.play(progress.pilotName, 'tribulation_fail');
+  syncStageViewport();
 }
 
 function startAscensionCutscene(afterResult: Parameters<Hud['showResult']>[0] = null): void {
   synth.unlock();
   if (!progress.pilotName) {
     progress.pilotName = t('story.defaultName');
-    saveProgress();
     syncHangarPill();
   }
   pendingAscensionResult = afterResult;
@@ -424,18 +410,10 @@ const inspector = new Inspector(
   $('inspector'),
   {
     onPreset: (id) => loadPreset(id),
-    onCode: (code) => {
-      if (code === state.code) return;
-      if (state.route === 'academy' && activeMission) {
-        missionDrafts[activeMission.id] = code;
-        saveDrafts();
-      } else {
-        const same = PRESETS.find((p) => p.code === code);
-        state.presetId = same && !state.fileName ? same.id : null;
-        inspector.setPresetActive(state.presetId);
-      }
-      rebuild(code, true);
+    onDraft: (code) => {
+      if (activeMission) missionDrafts[activeMission.id] = code;
     },
+    onCode: () => syncCode(),
     onSelectModule: (m) => {
       if (flight.mode !== 'workbench') return;
       selectModule(m);
@@ -471,7 +449,6 @@ const inspector = new Inspector(
     onToggleUnlockAll: () => toggleTeacherUnlock(),
     onDismissTutorial: () => {
       progress.tutorialDone = true;
-      saveProgress();
       inspector.setTutorialStep(0);
     },
     onSelectArtifactSkin: (skinId) => selectArtifactSkin(skinId),
@@ -525,13 +502,11 @@ function syncAllScreens(): void {
 }
 
 function toggleTeacherUnlock(): void {
+  const equipped = activeSkinOf(progress);
   progress.teacherUnlockAll = !progress.teacherUnlockAll;
-  saveProgress();
-  if (state.spec && state.facts) {
-    const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
-    inspector.setRouteState(state.route, activeMission, mEval, progress);
-    syncAllScreens();
-  }
+  progress.equippedSkin = isArtifactSkinUnlocked(progress, equipped) ? equipped : highestUnlockedSkin(progress);
+  if (!progress.teacherUnlockAll && activeMission && !isMissionUnlocked(activeMission.step)) loadMission(defaultAcademyStep());
+  else if (state.spec) rebuild(inspector.code);
   showToast(t(progress.teacherUnlockAll ? 'mission.ui.unlockedToast' : 'mission.ui.lockedToast'), 2000);
 }
 
@@ -575,7 +550,6 @@ function showUnlockBanner(delta: ProgressDelta): void {
 
 function applyProgressDelta(delta: ProgressDelta, celebrate = booted): void {
   if (!delta.newParts.length && !delta.newAchievements.length && delta.newStars === 0 && !delta.rankUp) return;
-  saveProgress();
   syncHangarPill();
   if (hangarModal.isOpen) hangarModal.relabel();
   syncAllScreens();
@@ -583,18 +557,18 @@ function applyProgressDelta(delta: ProgressDelta, celebrate = booted): void {
 }
 
 function resetProgress(): void {
+  if (flight.mode !== 'workbench') returnToWorkbench(true);
   progress = emptyProgress();
   missionDrafts = {};
-  saveProgress();
-  saveDrafts();
-  if (state.spec) recordEvent(progress, { spec: state.spec });
-  saveProgress();
-  syncHangarPill();
-  if (state.spec && state.facts) {
-    const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
-    inspector.setRouteState(state.route, activeMission, mEval, progress);
-    syncAllScreens();
-  }
+  flight.last = null;
+  flight.pending = null;
+  pendingSkinUpgradeCeremony = false;
+  pendingAscensionResult = null;
+  loadMission(1, true);
+  setScreen('studio');
+  inspector.setTutorialStep(1);
+  unlockBanner.hidden = true;
+  toast.hidden = true;
 }
 
 function isMissionUnlocked(step: number): boolean {
@@ -650,6 +624,14 @@ function syncStageRealm(): void {
 
 function syncStageViewport(): void {
   if (!stage) return;
+  const shell = $('stage-shell');
+  const compactPreview = state.screen === 'studio' && flight.mode === 'workbench' && !cutscene.isOpen &&
+    !document.body.classList.contains('kiosk') && window.matchMedia('(max-width: 960px)').matches;
+  if (compactPreview) {
+    if (shell.parentElement !== $('compact-preview')) $('compact-preview').append(shell);
+  } else if (shell.parentElement !== document.body) {
+    document.body.prepend(shell);
+  }
   syncStageRealm();
   if (cutscene.isOpen) {
     if (course) course.group.visible = false;
@@ -691,7 +673,7 @@ function previewShowroomSkin(skin: ShowroomSkin): void {
   labelCache = new Map();
   assembler?.update(spec, skin.code, `${skin.id}.${skin.language === 'typescript' ? 'ts' : 'py'}`, true, skin.skinMode);
   hud.setTelemetry(spec, spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
-  hud.setFlightMode('workbench', true);
+  if (!cutscene.isOpen) hud.setFlightMode('workbench', true);
   synth.rustle();
 }
 
@@ -747,16 +729,13 @@ function applyMissionAssist(): void {
     showToast(t('mission.ui.assistEmpty'), 2000);
     return;
   }
-  let stepIdx = Math.min(used, m.rescueSteps.length - 1);
-  while (stepIdx < m.rescueSteps.length - 1 && m.rescueSteps[stepIdx] === state.code) {
-    stepIdx++;
-  }
+  const currentCode = inspector.code;
+  if (currentCode === m.solutionCode) return;
+  const stepIdx = Math.min(Math.max(used, m.rescueSteps.lastIndexOf(currentCode) + 1), m.rescueSteps.length - 1);
   const nextCode = m.rescueSteps[stepIdx]!;
-  const nextUsed = Math.min(MAX_MISSION_ASSISTS, Math.max(used + 1, stepIdx + 1));
+  const nextUsed = used + 1;
   progress.missionAssistsUsed[m.id] = nextUsed;
-  saveProgress();
   missionDrafts[m.id] = nextCode;
-  saveDrafts();
   inspector.setCode(nextCode, m.language);
   rebuild(nextCode, true, true);
   const left = Math.max(0, MAX_MISSION_ASSISTS - nextUsed);
@@ -813,10 +792,9 @@ function syncCode(): void {
   if (inspector.code !== state.code) {
     if (state.route === 'academy' && activeMission) {
       missionDrafts[activeMission.id] = inspector.code;
-      saveDrafts();
     } else {
-      state.presetId = null;
-      inspector.setPresetActive(null);
+      state.presetId = state.fileName ? null : PRESETS.find((p) => p.code === inspector.code)?.id ?? null;
+      inspector.setPresetActive(state.presetId);
     }
     rebuild(inspector.code, true);
   }
@@ -852,8 +830,6 @@ function loadMission(step: number, resetToStarter = false): void {
   if (resetToStarter) {
     delete missionDrafts[m.id];
     delete progress.missionAssistsUsed[m.id];
-    saveDrafts();
-    saveProgress();
   }
   const code = resetToStarter ? m.starterCode : (missionDrafts[m.id] ?? m.starterCode);
   state.presetId = null;
@@ -1087,7 +1063,6 @@ function captureGhost(): void {
 }
 
 function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin | null, origin: GameScreen, isPrologue = false): void {
-  if (!stage || !assembler || !course) return;
   synth.unlock();
   flight.trialSkin = trialSkin;
   flight.prologue = isPrologue;
@@ -1102,12 +1077,16 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
   flight.track = track;
   flight.grade = spec.grade;
   flight.pending = trialSkin ? null : { track, appearance: spec.appearance, grade: spec.grade, sourceHash: spec.sourceHash };
+  flight.mode = 'charging';
+  if (!stage || !assembler || !course) {
+    land();
+    return;
+  }
   course.setTrack(track);
   course.setGhost(trialSkin ? null : flight.ghost);
   assembler.flying = true;
   stage.anchor.position.set(0, 0, 0);
   stage.anchor.rotation.set(0, 0, 0);
-  flight.mode = 'charging';
   flight.chargeStart = performance.now();
   flight.t = -1;
   if (isPrologue) {
@@ -1133,7 +1112,6 @@ function launchOwn(): void {
   syncCode();
   if (inspector.currentTutorialStep === 3) {
     progress.tutorialDone = true;
-    saveProgress();
     inspector.setTutorialStep(0);
   }
   if (state.screen === 'showroom' || (state.screen === 'lobby' && isPrologueActive())) restoreOwnGlider();
@@ -1147,7 +1125,6 @@ function launchOwn(): void {
 function launchPrologue(): void {
   if (!progress.pilotName) {
     progress.pilotName = t('story.defaultName');
-    saveProgress();
     syncHangarPill();
   }
   state.prologueStep = 'off';
@@ -1163,7 +1140,6 @@ function completePrologueAndStartGrowth(enterStage1 = true): void {
   if (cutscene.isOpen) cutscene.close();
   if (!progress.pilotName) progress.pilotName = t('story.defaultName');
   progress.prologueDone = true;
-  saveProgress();
   syncHangarPill();
   state.prologueStep = 'off';
   if (flight.mode !== 'workbench') returnToWorkbench(true);
@@ -1214,10 +1190,10 @@ function startFlying(now: number): void {
 
 function land(): void {
   const tr = flight.track;
-  if (!stage || !tr) return;
+  if (!tr) return;
   flight.mode = 'landed';
   trialBanner.hidden = true;
-  stage.setBeat('landed', { crashed: tr.crashed });
+  stage?.setBeat('landed', { crashed: tr.crashed });
   hud.setFlightMode('landed', !!flight.trialSkin && !flight.prologue);
   hud.setDistance(tr.distanceM);
 
@@ -1266,7 +1242,7 @@ function land(): void {
     const stageClearSkin: ArtifactSkinId | null =
       nextSkin !== prevSkin
         ? nextSkin
-        : missionEval && activeMission && missionEval.stars >= 1
+        : progress.teacherUnlockAll && missionEval && activeMission && missionEval.stars >= 1
           ? activeMission.step <= 4
             ? skinForStageStep((activeMission.step + 1) as 1 | 2 | 3 | 4 | 5 | 6).id
             : activeMission.step === 6
@@ -1275,12 +1251,10 @@ function land(): void {
           : null;
     if (missionEval && activeMission && missionEval.stars >= 1 && !progress.tutorialDone) {
       progress.tutorialDone = true;
-      saveProgress();
       inspector.setTutorialStep(0);
     }
     if (stageClearSkin && isArtifactSkinUnlocked(progress, stageClearSkin) && (nextSkin !== prevSkin || prevEquipped !== stageClearSkin)) {
       progress.equippedSkin = stageClearSkin;
-      saveProgress();
       rebuild(state.code, false);
       awakenedSkinId = stageClearSkin;
       pendingSkinUpgradeCeremony = true;
@@ -1326,18 +1300,18 @@ function land(): void {
 }
 
 function returnToWorkbench(snapCamera = false): void {
-  if (!stage || !assembler || !course || flight.mode === 'workbench') return;
+  if (flight.mode === 'workbench') return;
   const wasPrologue = flight.prologue;
   const wasTrial = !!flight.trialSkin && !wasPrologue;
   flight.mode = 'workbench';
   flight.prologue = false;
   flight.t = -1;
   trialBanner.hidden = true;
-  assembler.flying = false;
-  stage.anchor.position.set(0, 0, 0);
-  stage.anchor.rotation.set(0, 0, 0);
-  course.setTrack(null);
-  stage.setBeat('returning', { snap: snapCamera });
+  if (assembler) assembler.flying = false;
+  stage?.anchor.position.set(0, 0, 0);
+  stage?.anchor.rotation.set(0, 0, 0);
+  course?.setTrack(null);
+  stage?.setBeat('returning', { snap: snapCamera });
   if (wasPrologue) {
     flight.trialSkin = null;
     state.screen = 'lobby';
@@ -1354,12 +1328,13 @@ function returnToWorkbench(snapCamera = false): void {
     hud.setFlightMode('workbench', false);
   }
   syncStageViewport();
-  stage.resize();
+  syncAllScreens();
+  stage?.resize();
   hud.setDistance(0);
   synth.stopFlight();
   if (pendingSkinUpgradeCeremony && !snapCamera) {
     pendingSkinUpgradeCeremony = false;
-    assembler.playUpgrade();
+    assembler?.playUpgrade();
     synth.chime();
   }
 }
@@ -1447,9 +1422,11 @@ $('code-tab').addEventListener('click', () => returnToWorkbench());
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => synth.unlock(), { capture: true });
 
 window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   const target = e.target as HTMLElement | null;
   const typing = target?.closest('textarea, input, select');
   if (cutscene.isOpen) {
+    if (target?.closest('#sabotage-cutscene button') && (e.key === 'Enter' || e.code === 'Space')) return;
     if (typing) {
       if (e.key === 'Enter' && cutscene.isOathReady) {
         e.preventDefault();
@@ -1490,12 +1467,15 @@ window.addEventListener('keydown', (e) => {
   }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (overlays.some((o) => o.isOpen)) {
+    if (guide.isOpen && (k === '?' || k === 't')) guide.close();
+    return;
+  }
   if (k === '?' || k === 't') {
     e.preventDefault();
     guide.toggle();
     return;
   }
-  if (overlays.some((o) => o.isOpen)) return;
   if (e.key === ' ' || e.code === 'Space') {
     if (target?.closest('button')) return;
     e.preventDefault();
@@ -1595,7 +1575,11 @@ setTheme(state.theme);
 syncLangPill();
 syncCourseLabels();
 if (routeInit.route === 'academy') {
-  if (params.has('mission') || params.has('stage')) progress.teacherUnlockAll = true;
+  if (routeInit.missionStep > 1) {
+    progress.teacherUnlockAll = true;
+    const entrySkinStep = Math.min(routeInit.missionStep, 5) as MissionDef['step'];
+    progress.equippedSkin = skinForStageStep(entrySkinStep).id;
+  }
   loadMission(routeInit.missionStep);
 } else {
   loadPreset(state.presetId ?? 'royal-oop');
@@ -1728,8 +1712,8 @@ function frame(now: number): void {
       flight.mode === 'workbench' &&
       (state.screen !== 'studio' || width >= 580);
     const labelInset = state.screen === 'lobby' ? LOBBY_INSET : state.screen === 'showroom' ? SHOWROOM_INSET : 0;
-    hud.showLabels(assembler.labels(stage.camera, width, height), showExplodeCallouts, labelInset, width, height, labelText);
-    hud.setEq(synth.getEnergy());
+    hud.showLabels(showExplodeCallouts ? assembler.labels(stage.camera, width, height) : [], showExplodeCallouts, labelInset, width, height, labelText);
+    if (state.screen === 'lobby' || state.screen === 'showroom' || flight.mode !== 'workbench') hud.setEq(synth.getEnergy());
   }
   frames++;
   if (frames === 6) document.documentElement.dataset.ready = '1';

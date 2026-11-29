@@ -35,7 +35,7 @@
   "ui.result.replay": "⟲ Replay",
   "ui.codeTab": "‹ Code",
   "ui.codeTab.title": "Back to the workbench and code (Esc)",
-  "ui.fallback": "WebGL is unavailable. The DNA engine still runs; the 3D workbench needs a WebGL2 browser.",
+  "ui.fallback": "3D preview unavailable. Start a flight to calculate the result.",
   "ui.close": "Close",
   "ui.samples.label": "📂 Sample",
   "ui.samples.custom": "Custom code (editing)",
@@ -604,6 +604,8 @@
   "widget.clickHint": "Click Nose / Wings / Tail to highlight code · Drag border to resize",
 
   "studio.stageMap": "Stage Map",
+  "studio.tools": "Tasks & parts",
+  "studio.editor": "Edit code",
   "studio.modulesTitle": "🧬 Click 3D Part or Module → Highlight Code",
   "studio.sashTip": "Drag border to resize sidebar",
   "studio.openCodex": "Codex",

@@ -18,6 +18,7 @@ export class Hud {
   private readonly labelBox: HTMLElement;
   private readonly svg: SVGSVGElement;
   private readonly tag: HTMLElement;
+  private readonly eqBars: NodeListOf<HTMLElement>;
   private readonly badges = new Map<DnaModule, HTMLElement>();
 
   constructor(
@@ -27,6 +28,7 @@ export class Hud {
   ) {
     this.labelBox = labels;
     this.tag = tag;
+    this.eqBars = telemetry.querySelectorAll<HTMLElement>('#eq-btn i');
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.svg.classList.add('leaders');
     labels.appendChild(this.svg);
@@ -102,8 +104,14 @@ export class Hud {
   }
 
   setEq(energy: number[]): void {
-    const bars = document.querySelectorAll<HTMLElement>('#eq-btn i');
-    bars.forEach((b, i) => (b.style.transform = `scaleY(${(0.18 + 0.82 * Math.min(1, energy[i] ?? 0)).toFixed(3)})`));
+    this.eqBars.forEach((bar, i) => {
+      const scale = `scaleY(${Number((0.18 + 0.82 * Math.min(1, energy[i] ?? 0)).toFixed(3))})`;
+      if (bar.style.transform !== scale) bar.style.transform = scale;
+    });
+  }
+
+  restoreResult(): void {
+    this.showResult(this.lastResult);
   }
 
   showResult(

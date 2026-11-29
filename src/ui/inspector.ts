@@ -150,6 +150,7 @@ function moduleHealthOf(spec: OrigamiChimeraSpec, m: DnaModule): ModuleHealth {
 export interface InspectorEvents {
   onPreset(id: string): void;
   onCode(code: string): void;
+  onDraft(code: string): void;
   /** Module card clicked: pins persistent code-line highlight and selects/expands the 3D module. */
   onSelectModule(m: DnaModule | null): void;
   /** Codex book button clicked on a module card or the part-link bar. */
@@ -280,6 +281,9 @@ export class Inspector {
     q('#studio-ghost-btn').addEventListener('click', () => this.ev.onCaptureGhost?.());
 
     this.bindSidebarResize();
+    for (const button of root.querySelectorAll<HTMLButtonElement>('button[data-pane]')) {
+      button.addEventListener('click', () => this.setCompactPane(button.dataset.pane === 'editor' ? 'editor' : 'tools'));
+    }
 
     this.editorBar.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cview]');
@@ -354,6 +358,7 @@ export class Inspector {
 
     this.textarea.addEventListener('input', () => {
       this.canonicalCode = this.isPseudoActive ? pseudoToPython(this.textarea.value) : this.textarea.value;
+      this.ev.onDraft(this.canonicalCode);
       this.paint();
       window.clearTimeout(this.debounce);
       this.debounce = window.setTimeout(() => this.ev.onCode(this.canonicalCode), 140);
@@ -458,6 +463,7 @@ export class Inspector {
   // ------------------------------------------------------------------ IDE ergonomics
 
   private handleEditorKey(e: KeyboardEvent): void {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return;
     const unit = this.language === 'python' ? '    ' : '  ';
     if (e.key === 'Tab') {
@@ -534,7 +540,19 @@ export class Inspector {
     if (line && Number.isFinite(line) && line > 0) this.jumpTo(line);
   }
 
+  private setCompactPane(pane: 'tools' | 'editor'): void {
+    this.sidebar.parentElement!.dataset.pane = pane;
+    for (const button of document.querySelectorAll<HTMLButtonElement>('.compact-views button')) {
+      const active = button.dataset.pane === pane;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+
   setRouteState(route: 'lab' | 'academy', mission: MissionDef | null, evalRes: MissionEvaluation | null, progress: ProgressState): void {
+    if (!this.progress || route !== this.route || mission?.id !== this.activeMission?.id) {
+      this.setCompactPane(mission ? 'tools' : 'editor');
+    }
     if (mission?.id !== this.activeMission?.id) this.hintOpen = false;
     this.route = route;
     this.activeMission = mission;
@@ -727,6 +745,8 @@ export class Inspector {
   }
 
   setCode(code: string, language: Language): void {
+    window.clearTimeout(this.debounce);
+    window.clearTimeout(this.cursorTimer);
     this.language = language;
     this.canonicalCode = code;
     this.textarea.value = this.isPseudoActive ? pythonToPseudo(code) : code;
@@ -881,6 +901,7 @@ export class Inspector {
   }
 
   jumpTo(line: number): void {
+    this.setCompactPane('editor');
     const lines = this.textarea.value.split('\n');
     const clamped = Math.max(1, Math.min(line, lines.length));
     let pos = 0;

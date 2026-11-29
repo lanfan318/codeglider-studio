@@ -21,6 +21,7 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 abstract class Overlay {
   readonly root: HTMLElement;
   protected readonly panel: HTMLElement;
+  private opener: HTMLElement | null = null;
 
   constructor(cls: string) {
     this.root = document.createElement('div');
@@ -30,6 +31,20 @@ abstract class Overlay {
     this.panel.className = 'overlay-panel';
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-modal', 'true');
+    this.panel.tabIndex = -1;
+    this.panel.setAttribute('aria-labelledby', `${cls}-heading`);
+    this.root.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const active = document.activeElement;
+      const controls = [...this.panel.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex="0"]')]
+        .filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || (e.shiftKey ? active === first || active === this.panel : active === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    });
     this.root.appendChild(this.panel);
     document.body.appendChild(this.root);
     this.root.addEventListener('pointerdown', (e) => {
@@ -42,16 +57,20 @@ abstract class Overlay {
   }
 
   open(): void {
+    if (!this.isOpen) this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.render();
     this.root.hidden = false;
+    this.panel.focus({ preventScroll: true });
     document.body.classList.add('overlay-open');
-    requestAnimationFrame(() => this.root.classList.add('in'));
+    requestAnimationFrame(() => { if (this.isOpen) this.root.classList.add('in'); });
   }
 
   close(): void {
     this.root.classList.remove('in');
     this.root.hidden = true;
     if (!document.querySelector('.overlay:not([hidden])')) document.body.classList.remove('overlay-open');
+    if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+    this.opener = null;
   }
 
   toggle(): void {
@@ -64,7 +83,7 @@ abstract class Overlay {
   }
 
   protected head(titleKey: string): string {
-    return `<div class="ov-head"><h2>${esc(t(titleKey))}</h2><button class="ov-x" data-act="close" aria-label="${esc(t('ui.close'))}" title="${esc(t('ui.close'))}">✕</button></div>`;
+    return `<div class="ov-head"><h2 id="${this.panel.getAttribute('aria-labelledby')}">${esc(t(titleKey))}</h2><button class="ov-x" data-act="close" aria-label="${esc(t('ui.close'))}" title="${esc(t('ui.close'))}">✕</button></div>`;
   }
 
   protected abstract render(): void;

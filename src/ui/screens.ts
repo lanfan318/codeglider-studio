@@ -213,9 +213,7 @@ export class GameScreens {
     if (prologueStep === 'name' && prevStep !== 'name') {
       this.draftName = progress.pilotName;
     }
-    this.renderLobby();
-    this.renderMap();
-    this.renderShowroom();
+    this.renderVisible();
     if (prologueStep === 'name' && prevStep !== 'name') {
       requestAnimationFrame(() => {
         this.lobbyEl.querySelector<HTMLInputElement>('#pilot-name-input')?.focus();
@@ -224,11 +222,13 @@ export class GameScreens {
   }
 
   relabel(): void {
-    if (this.lastSpec && this.lastProgress) {
-      this.renderLobby();
-      this.renderMap();
-      this.renderShowroom();
-    }
+    this.renderVisible();
+  }
+
+  private renderVisible(): void {
+    if (!this.lobbyEl.hidden) this.renderLobby();
+    if (!this.mapEl.hidden) this.renderMap();
+    if (!this.showroomEl.hidden) this.renderShowroom();
   }
 
   private renderSkinBadges(prog: ProgressState): string {

@@ -214,6 +214,14 @@ describe('Hangar progression, assist quota & dual-route defaults', () => {
     expect(artifactRecoveryPct(st)).toBe(100);
   });
 
+  it('awards the skin tied to the cleared stage after an out-of-order demo flight', () => {
+    const st = emptyProgress();
+    st.missionStars[MISSIONS[2]!.id] = 1;
+    expect(isArtifactSkinUnlocked(st, 'cyber_vanguard')).toBe(true);
+    expect(isArtifactSkinUnlocked(st, 'emerald_tempest')).toBe(false);
+    expect(isArtifactSkinUnlocked(st, 'celestial_overdrive')).toBe(false);
+  });
+
   it('aligns 6 Artifact Skins 1:1 with the 6 Academy Stages and unlocks them progressively without mutating base physics', () => {
     expect(ARTIFACT_SKINS).toHaveLength(MISSIONS.length);
     expect(ARTIFACT_SKINS.map((s) => [s.stageStep, s.id, s.hidden])).toEqual([

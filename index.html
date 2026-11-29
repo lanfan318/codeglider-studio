@@ -92,7 +92,15 @@
         </div>
       </header>
 
-      <div id="ide-body" class="ide-body">
+      <div id="fallback" class="fallback" role="status" hidden><span data-i18n="ui.fallback">3D preview unavailable. Start a flight to calculate the result.</span></div>
+      <div class="compact-workspace">
+        <div class="compact-views">
+          <button type="button" class="wide-btn on" data-pane="tools" aria-controls="ide-sidebar" aria-pressed="true" data-i18n="studio.tools">Tasks &amp; parts</button>
+          <button type="button" class="wide-btn" data-pane="editor" aria-controls="ide-editor" aria-pressed="false" data-i18n="studio.editor">Edit code</button>
+        </div>
+        <div id="compact-preview"></div>
+      </div>
+      <div id="ide-body" class="ide-body" data-pane="tools">
         <aside id="ide-sidebar" class="ide-sidebar">
           <div id="academy-bar" class="academy-box" hidden></div>
           <div id="skin-strip-bar" class="skin-strip-box"></div>
@@ -107,7 +115,7 @@
 
         <div id="ide-sash" class="ide-sash" role="separator" aria-orientation="vertical" data-i18n-title="studio.sashTip" title="Drag border to resize sidebar"></div>
 
-        <main class="ide-main">
+        <main id="ide-editor" class="ide-main">
           <div id="tutorial-bar" class="tutorial-bar" hidden></div>
           <div id="editor-bar" class="editor-bar"></div>
           <div id="part-link-bar" class="part-link-bar" hidden></div>
@@ -173,7 +181,6 @@
     <div id="unlock-banner" class="unlock-banner" role="status" hidden></div>
     <button id="code-tab" class="code-tab" type="button" data-i18n="ui.codeTab" data-i18n-title="ui.codeTab.title">‹ Studio</button>
 
-    <div id="fallback" class="fallback" hidden><span data-i18n="ui.fallback">WebGL is unavailable. The DNA engine still runs; the 3D workbench needs a WebGL2 browser.</span></div>
     <div id="toast" class="toast" role="status" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

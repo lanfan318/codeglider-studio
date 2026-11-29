@@ -35,7 +35,7 @@
   "ui.result.replay": "⟲ 再飞一次",
   "ui.codeTab": "‹ 代码",
   "ui.codeTab.title": "回到工作台和代码（Esc）",
-  "ui.fallback": "当前浏览器不支持 WebGL。评分引擎仍可运行，3D 工作台需要支持 WebGL2 的浏览器。",
+  "ui.fallback": "当前设备无法显示 3D 预览。点击「开始」可直接计算试飞结果。",
   "ui.close": "关闭",
   "ui.samples.label": "📂 代码范例",
   "ui.samples.custom": "自定义编辑中（按你的代码实时打分）",
@@ -604,6 +604,8 @@
   "widget.clickHint": "点击机头/主翼/尾翼同步高亮代码 · 拖左/下边框自由缩放",
 
   "studio.stageMap": "选关地图",
+  "studio.tools": "任务与部件",
+  "studio.editor": "编辑代码",
   "studio.modulesTitle": "🧬 点击 3D 部位或下方模块 → 同步高亮代码",
   "studio.sashTip": "左右拖动边框调节侧栏宽度",
   "studio.openCodex": "解锁图鉴",

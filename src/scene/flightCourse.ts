@@ -286,7 +286,6 @@ export class FlightCourse {
   private readonly wreck: Group;
   private readonly wreckRing: Mesh;
   private readonly wreckLabel: Sprite;
-  private readonly ghostTag: Sprite;
   private track: FlightTrack | null = null;
   private ghost: GhostInfo | null = null;
   private theme: ThemeId = 'atelier';
@@ -433,8 +432,6 @@ export class FlightCourse {
     this.wreckLabel.position.y = 0.42;
     this.wreck.add(this.wreckRing, this.wreckLabel);
     this.wreck.visible = false;
-    this.ghostTag = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
-    this.ghostTag.scale.set(0.62, 0.155, 1);
     this.ghostRoot.add(this.wreck);
     this.group.add(this.ghostRoot);
     this.setTheme('atelier');
@@ -926,11 +923,6 @@ export class FlightCourse {
     if (!ghost) return;
     const color = this.theme === 'monument' ? '#e0405a' : '#ff3b5c';
     this.ghostPlane = ghostGlider(ghost.appearance, color);
-    this.ghostPlane.add(this.ghostTag);
-    this.ghostTag.position.set(0, 0.34, 0);
-    this.ghostTag.material.map?.dispose();
-    this.ghostTag.material.map = labelTexture([{ text: `BEFORE · ${ghost.grade}`, color: '#fff', size: 46 }], 256, 64, 'rgba(200,16,46,0.78)');
-    this.ghostTag.material.needsUpdate = true;
     this.ghostRoot.add(this.ghostPlane);
     const pts = ghost.track.samples.map((s) => new Vector3(s.x, s.y, s.z));
     const lg = new BufferGeometry().setFromPoints(pts);

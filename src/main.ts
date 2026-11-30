@@ -1080,12 +1080,11 @@ function captureGhost(): void {
   showToast(t('ui.toast.ghostSaved', { grade: spec.grade, dist: flight.ghost!.track.distanceM.toFixed(0) }), 2600);
 }
 
-function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin | null, origin: GameScreen, isPrologue = false): void {
+function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin | null, origin: GameScreen, isPrologue = false, track = simulateFlight(spec)): void {
   synth.unlock();
   flight.trialSkin = trialSkin;
   flight.prologue = isPrologue;
   flight.originScreen = origin;
-  const track = simulateFlight(spec);
   if (!trialSkin && !flight.ghost && flight.autoGhost && flight.last && flight.last.sourceHash !== spec.sourceHash) {
     setGhost(flight.last);
   }
@@ -1131,14 +1130,18 @@ let exampleRun: { mission: MissionDef; code: string; outputs: ExampleOutput[] } 
 async function launchOwn(): Promise<void> {
   syncCode();
   const mission = activeMission;
+  let submittedTrack: FlightTrack | undefined;
   if (mission?.examples) {
     const request = ++launchRequest;
-    const { code, screen, spec } = state;
+    const { code, screen, spec, facts } = state;
+    if (!spec || !facts) return;
     const mode = flight.mode;
     const outputs = await runExamples(code, mission.examples, mission.optimization);
     if (request !== launchRequest || mission !== activeMission || inspector.code !== code ||
         state.spec !== spec || state.screen !== screen || flight.mode !== mode || cutscene.isOpen) return;
     exampleRun = { mission, code, outputs };
+    const verdict = mission.evaluate(code, facts, spec, null, outputs);
+    submittedTrack = simulateFlight(spec, verdict.contractPassed ? 'pass' : 'fail');
   }
   if (inspector.currentTutorialStep === 3) {
     progress.tutorialDone = true;
@@ -1148,7 +1151,7 @@ async function launchOwn(): Promise<void> {
   const spec = state.spec;
   if (!spec) return;
   const origin: GameScreen = state.screen === 'lobby' ? 'lobby' : 'studio';
-  beginFlightWithSpec(spec, null, origin, false);
+  beginFlightWithSpec(spec, null, origin, false, submittedTrack);
 }
 
 /** `🚀 开幕试飞`: launches `{name} · Pro-Max-Ultra` before triggering Lord Spaghetti's Sabotage Cutscene! */

@@ -1,6 +1,5 @@
 // Deterministic guided flight through the 5 dimension gates. Pure TypeScript: no three, no DOM, no audio.
-// Honesty rule: reads ONLY spec.base, spec.scores, spec.gates and spec.seed. `appearance` (directives) can
-// never change a single sample. Master plan 4.1-4.3.
+// Aircraft physics use the base spec. Classroom submissions supply the landing outcome from grading.
 //
 // Model: a point mass integrated with semi-implicit Euler at 1/120 s. Aerodynamic parameters (lift slope,
 // CLmax, drag polar, mass, static margin) come from `spec.base`; they set cruise speed, L/D, sink rate and
@@ -260,9 +259,11 @@ interface Plan {
   quality: number;
 }
 
-function planFlight(spec: Pick<OrigamiChimeraSpec, 'base' | 'scores' | 'gates' | 'seed'>, aero: AeroParams, rng: () => number): Plan {
+type QuizOutcome = 'pass' | 'fail';
+
+function planFlight(spec: Pick<OrigamiChimeraSpec, 'base' | 'scores' | 'gates' | 'seed'>, aero: AeroParams, rng: () => number, quizOutcome?: QuizOutcome): Plan {
   const fs = flightScoreOf(spec.scores);
-  const crash = fs < CRASH_SCORE;
+  const crash = quizOutcome === undefined ? fs < CRASH_SCORE : quizOutcome === 'fail';
   const qa = clamp((aero.ld - 2.5) / 7.5, 0, 1);
   const quality = clamp(0.85 * clamp((fs - 50) / 50, 0, 1) + 0.15 * qa, 0, 1);
   const r = GATE_RADIUS;
@@ -288,7 +289,7 @@ function planFlight(spec: Pick<OrigamiChimeraSpec, 'base' | 'scores' | 'gates' |
   let end: Key;
   let restTarget: number;
   if (crash) {
-    // F-grade: stall and crash 14-32 m out.
+    // Stall and crash 14-32 m out.
     const d = 14 + 18 * clamp((fs - 30) / 20, 0, 1);
     let zImp = RAIL_END_Z + d / METERS_PER_L;
     for (const g of gates) g.reached = g.gate.z < zImp - 0.05;
@@ -481,10 +482,10 @@ function run(plan: Plan, aero: AeroParams, seed: number, weight: number): RunRes
   return { samples, gates, touchdownTime: Math.max(0, touchdownTime), restZ, agrees };
 }
 
-/** Simulates the guided flight of a spec. Deterministic: same spec -> identical track. */
-export function simulateFlight(spec: Pick<OrigamiChimeraSpec, 'base' | 'scores' | 'gates' | 'seed'>): FlightTrack {
+/** Deterministic for a given spec and classroom verdict. */
+export function simulateFlight(spec: Pick<OrigamiChimeraSpec, 'base' | 'scores' | 'gates' | 'seed'>, quizOutcome?: QuizOutcome): FlightTrack {
   const aero = aeroFor(spec);
-  const plan = planFlight(spec, aero, mulberry32(spec.seed >>> 0));
+  const plan = planFlight(spec, aero, mulberry32(spec.seed >>> 0), quizOutcome);
   let weight = 1;
   let runs = 0;
   let res: RunResult;

@@ -95,6 +95,17 @@ describe('flight sim: guided gates and outcomes', () => {
     for (let i = 1; i < d.length; i++) expect(d[i]!).toBeGreaterThan(d[i - 1]!);
   });
 
+  it('flies only part of the course for a failed quiz and reaches the final gate for a passed quiz', () => {
+    const failed = simulateFlight(spec('royal-oop'), 'fail');
+    expect(failed.crashed).toBe(true);
+    expect(failed.impactPoint.z).toBeLessThan(COURSE_GATES[1]!.z);
+    expect(failed.gates.at(-1)?.reached).toBe(false);
+    const passed = simulateFlight(spec('ladder-grade-stats-1'), 'pass');
+    expect(passed.crashed).toBe(false);
+    expect(passed.impactPoint.z).toBeGreaterThan(COURSE_GATES[4]!.z);
+    expect(passed.gates.every(g => g.reached)).toBe(true);
+  });
+
   it('ladder-1 (F) stalls and crashes early (< 40 m, in the 14-32 m band)', () => {
     const f = simulateFlight(spec('ladder-grade-stats-1'));
     expect(f.crashed).toBe(true);

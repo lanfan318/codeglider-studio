@@ -246,7 +246,7 @@ export class Hud {
           const rows = ev.outputs.map(o => `<tr><td>${o.passed ? '✓' : '✗'}</td><td><code>${esc(o.input)}</code></td>
             <td><code>${esc(o.expected)}</code></td><td><code>${esc(o.error || o.actual || '—')}</code></td></tr>`).join('');
           missionEl.innerHTML = `<div class="ms-verdict ${canNext || ev.stars === 3 ? 'clear' : 'fail'}">
-            <b>${esc(t(verdict))}</b>
+            <b>${r.crashed ? esc(t('ui.result.crash')) + ' · ' : ''}${esc(t(verdict))}</b>
             ${m.quizScore ? `<p class="quiz-score">${esc(t('school.score', m.quizScore))}</p>` : ''}
             ${ev.checks.map(c => `<p class="quiz-check">${c.passed ? '✓' : '✗'} ${esc(t(c.labelKey))}</p>`).join('')}
             ${ev.stars === 0 ? `<p>${fmtTip(t(m.hintKey))}</p>` : ''}

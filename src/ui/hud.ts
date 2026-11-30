@@ -122,7 +122,8 @@ export class Hud {
       crashed: boolean;
       ghostDelta: number | null;
       diagnosis?: FlightDiagnosis;
-      mission?: { step: number; titleKey: string; eval: MissionEvaluation; hasNext: boolean };
+      mission?: { step: number; titleKey: string; hintKey: string; eval: MissionEvaluation; hasNext: boolean };
+      labEntryStep?: number;
       trialSkinNameKey?: string;
       prologue?: boolean;
       pilotName?: string;
@@ -138,6 +139,14 @@ export class Hud {
     this.lastResult = r;
     const isPrologue = !!r.prologue;
     const isTrial = !!r.trialSkinNameKey && !isPrologue;
+    const heading = box.querySelector<HTMLElement>('[data-k="r-heading"]')!;
+    heading.hidden = !r.mission && !r.labEntryStep;
+    heading.textContent = r.mission
+      ? `${t('mission.ui.stageTag', { n: r.mission.step })} · ${t(r.mission.titleKey)}`
+      : t('result.labFlight');
+    const enterAcademy = box.querySelector<HTMLButtonElement>('#result-enter-academy')!;
+    enterAcademy.hidden = !r.labEntryStep;
+    if (r.labEntryStep) enterAcademy.textContent = t('result.enterAcademy', { n: r.labEntryStep });
     const set = (k: string, v: string): void => {
       const el = box.querySelector(`[data-k="${k}"]`);
       if (el) el.textContent = v;
@@ -224,7 +233,7 @@ export class Hud {
       if (!m) {
         missionEl.hidden = true;
         if (nextBtn) nextBtn.hidden = true;
-        if (replayBtn) replayBtn.classList.add('on');
+        if (replayBtn) replayBtn.classList.toggle('on', !r.labEntryStep);
       } else {
         const ev = m.eval;
         const canNext = ev.stars >= 1 && m.hasNext;
@@ -235,6 +244,7 @@ export class Hud {
             <td><code>${esc(o.expected)}</code></td><td><code>${esc(o.error || o.actual || '—')}</code></td></tr>`).join('');
           missionEl.innerHTML = `<div class="ms-verdict ${canNext || ev.stars === 3 ? 'clear' : 'fail'}">
             <b>${esc(t(ev.stars === 3 ? 'school.cleared' : 'school.tryAgain'))}</b>
+            ${ev.stars === 0 ? `<p>${fmtTip(t(m.hintKey))}</p>` : ''}
             <table class="school-results"><thead><tr><th>✓</th><th>${esc(t('school.input'))}</th><th>${esc(t('school.expected'))}</th><th>${esc(t('school.actual'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
         } else if (!ev.contractPassed) {
           missionEl.innerHTML = `<div class="ms-verdict fail">

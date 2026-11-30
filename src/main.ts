@@ -1287,6 +1287,7 @@ function land(): void {
   }
   const awakenedDef = awakenedSkinId ? getArtifactSkin(awakenedSkinId) : null;
   const resultPayload: Parameters<Hud['showResult']>[0] = {
+    labEntryStep: state.route === 'lab' ? defaultAcademyStep() : undefined,
     grade: flight.grade,
     distanceM: tr.distanceM,
     gatesPassed: tr.gatesPassed,
@@ -1302,6 +1303,7 @@ function land(): void {
         ? {
             step: activeMission.step,
             titleKey: activeMission.titleKey,
+            hintKey: activeMission.hintKey,
             eval: missionEval,
             hasNext: activeMission.step < MISSIONS.length,
           }
@@ -1407,6 +1409,10 @@ $('eq-btn').addEventListener('click', () => {
   syncAudioHud();
 });
 $('result-prologue-begin').addEventListener('click', () => completePrologueAndStartGrowth(true));
+$('result-enter-academy').addEventListener('click', () => {
+  loadMission(defaultAcademyStep());
+  setScreen('studio');
+});
 $('result-next').addEventListener('click', () => {
   if (activeMission && activeMission.step < MISSIONS.length) {
     loadMission(activeMission.step + 1);

@@ -1,4 +1,6 @@
 {
+  "result.labFlight": "Open Lab · Flight results only",
+  "result.enterAcademy": "Enter stage {n} →",
   "school.opening": "The clock reads 125 seconds, but the program counts 100 seconds per minute. The flight log is wrong and the golden wings scatter in the storm. How many minutes and seconds should it show?",
   "school.finale": "{name}'s paper glider crossed the finish line! Even when a name appeared twice, your program reported the position of its first match.",
   "school.guide": "Predict the sample output, edit the Python, then start a flight to check three examples. An assist repairs one line. Finish the last line yourself in stages five and six.",

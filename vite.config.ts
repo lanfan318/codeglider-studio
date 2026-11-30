@@ -9,14 +9,15 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
  * `SINGLEFILE=1` forces the single-file plugin; `CLASSROOM_DEFAULT=1` switches any target to the classroom defaults.
  */
 export default defineConfig(({ mode }) => {
-  const classroomBuild = mode === 'classroom';
+  const demoBuild = mode === 'demo';
+  const classroomBuild = mode === 'classroom' || demoBuild;
   const single = classroomBuild || mode === 'single' || process.env.SINGLEFILE === '1';
   const classroomDefault = classroomBuild || process.env.CLASSROOM_DEFAULT === '1';
-  const outDir = classroomBuild ? 'dist-classroom' : single ? 'dist-single' : 'dist';
+  const outDir = demoBuild ? 'dist-demo' : classroomBuild ? 'dist-classroom' : single ? 'dist-single' : 'dist';
   return {
     base: './',
     define: {
-      __BUILD_TARGET__: JSON.stringify(classroomBuild ? 'classroom' : single ? 'single' : 'web'),
+      __BUILD_TARGET__: JSON.stringify(demoBuild ? 'demo' : classroomBuild ? 'classroom' : single ? 'single' : 'web'),
       __CLASSROOM_DEFAULT__: JSON.stringify(classroomDefault),
     },
     plugins: single ? [viteSingleFile({ removeViteModuleLoader: true })] : [],

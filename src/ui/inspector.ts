@@ -310,6 +310,7 @@ export class Inspector {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!b || b.disabled) return;
       if (b.dataset.mstep) this.ev.onSelectMission?.(Number(b.dataset.mstep));
+      else if (b.dataset.fixLine) this.jumpTo(Number(b.dataset.fixLine));
       else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
       else if (b.dataset.act === 'm-assist') this.ev.onAssistMission?.();
       else if (b.dataset.act === 'm-hint') {
@@ -619,7 +620,10 @@ export class Inspector {
     const used = prog.missionAssistsUsed[m.id] ?? 0;
     const left = Math.max(0, MAX_MISSION_ASSISTS - used);
     const alreadySolved = this.canonicalCode === m.solutionCode;
-    const assistDisabled = left <= 0 || alreadySolved;
+    const assistDisabled = left <= 0 || alreadySolved || this.canonicalCode === m.rescueSteps[2];
+    const remaining = left === 0 && m.manualFixRule
+      ? this.spec?.findings.find(f => f.ruleId === m.manualFixRule)
+      : undefined;
     const realm = STAGE_REALMS[m.step];
 
     this.academyBar.innerHTML = `
@@ -647,6 +651,7 @@ export class Inspector {
             <b class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</b>
           </button>
         </div>
+        ${remaining ? `<button type="button" class="ac-hint" data-fix-line="${remaining.line}">${esc(t(`mission.m${m.step}.manualFix`, { line: remaining.line }))}</button>` : ''}
         ${hintHtml}
       </div>`;
   }

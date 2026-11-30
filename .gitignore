@@ -5,6 +5,7 @@ node_modules/
 dist/
 dist-single/
 dist-classroom/
+dist-demo/
 tools/mcp-dna/dist/
 
 # Test / tooling output

@@ -55,6 +55,8 @@ const LOBBY_INSET = 410;
 const SHOWROOM_INSET = 390;
 
 const params = new URLSearchParams(location.search);
+const demoBuild = __BUILD_TARGET__ === 'demo';
+let demoRunning = false;
 const defaults = resolveDefaults(params, __CLASSROOM_DEFAULT__);
 const routeInit = resolveRoute(params, defaults.mode);
 const freezeAtRaw = params.get('freezeAt') ?? params.get('freezeat');
@@ -78,6 +80,7 @@ const hasExplicitTarget =
   freeze;
 
 function resolveInitialScreen(prog: ProgressState): GameScreen {
+  if (demoBuild) return 'studio';
   const raw = params.get('screen')?.toLowerCase();
   if (raw === 'lobby' || raw === 'map' || raw === 'studio' || raw === 'showroom') return raw;
   if (params.has('mission') || params.has('stage') || params.has('preset') || params.has('sample')) return 'studio';
@@ -117,7 +120,7 @@ syncRedPen(defaults.lang);
 
 const state = {
   screen: resolveInitialScreen(progress) as GameScreen,
-  prologueStep: (!hasExplicitTarget && !progress.prologueDone ? 'name' : 'off') as PrologueStep,
+  prologueStep: (!demoBuild && !hasExplicitTarget && !progress.prologueDone ? 'name' : 'off') as PrologueStep,
   route: routeInit.route as AppRoute,
   presetId: defaults.preset as string | null,
   fileName: null as string | null,
@@ -733,6 +736,7 @@ function applyMissionAssist(): void {
   if (currentCode === m.solutionCode) return;
   const stepIdx = Math.min(Math.max(used, m.rescueSteps.lastIndexOf(currentCode) + 1), m.rescueSteps.length - 1);
   const nextCode = m.rescueSteps[stepIdx]!;
+  if (nextCode === currentCode) return;
   const nextUsed = used + 1;
   progress.missionAssistsUsed[m.id] = nextUsed;
   missionDrafts[m.id] = nextCode;
@@ -1422,6 +1426,7 @@ $('code-tab').addEventListener('click', () => returnToWorkbench());
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => synth.unlock(), { capture: true });
 
 window.addEventListener('keydown', (e) => {
+  if (demoRunning) return;
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
   const target = e.target as HTMLElement | null;
   const typing = target?.closest('textarea, input, select');
@@ -1598,11 +1603,91 @@ if (ghostParam) {
     setGhost({ track: simulateFlight(gs), grade: gs.grade });
   }
 }
-if (autoLaunch) launch();
+if (demoBuild) setupWalkthrough();
+else if (autoLaunch) launch();
 else if (!hasExplicitTarget) {
   // Immediately launch the Google Flow Heavenly Tribulation Opening Film on page open!
   state.prologueStep = 'off';
   startSabotageCutscene();
+}
+
+function setupWalkthrough(): void {
+  const bar = document.createElement('div');
+  bar.className = 'demo-controls';
+  const status = document.createElement('span');
+  status.setAttribute('role', 'status');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ide-start-btn';
+  button.dataset.i18n = 'demo.start';
+  button.textContent = t('demo.start');
+  bar.append(status, button);
+  document.body.append(bar);
+  const delay = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
+
+  button.addEventListener('click', async () => {
+    if (demoRunning) {
+      location.reload();
+      return;
+    }
+    demoRunning = true;
+    const background = [...document.body.children].filter((el): el is HTMLElement =>
+      el instanceof HTMLElement && el !== bar && !el.inert);
+    let step = 1;
+    try {
+      for (const overlay of overlays) if (overlay.isOpen) overlay.close();
+      if (cutscene.isOpen) cutscene.close();
+      resetProgress();
+      progress.tutorialDone = true;
+      inspector.setTutorialStep(0);
+      synth.unlock();
+      background.forEach(el => { el.inert = true; });
+      button.dataset.i18n = 'demo.stop';
+      button.textContent = t('demo.stop');
+      button.focus();
+      for (const mission of MISSIONS) {
+        step = mission.step;
+        if (step > 1) loadMission(step);
+        for (let charge = 1; charge <= MAX_MISSION_ASSISTS; charge++) {
+          status.textContent = t('demo.assist', { stage: step, charge });
+          applyMissionAssist();
+          await delay(420);
+        }
+        if (mission.manualFixRule) {
+          status.textContent = t('demo.fix', { stage: step });
+          const finding = state.spec?.findings.find(f => f.ruleId === mission.manualFixRule);
+          if (finding) inspector.jumpTo(finding.line);
+          await delay(900);
+          inspector.setCode(mission.solutionCode, mission.language);
+          syncCode();
+          if (finding) inspector.jumpTo(finding.line);
+          await delay(800);
+        }
+        status.textContent = t('demo.flight', { stage: step });
+        launchOwn();
+        while (flight.mode !== 'landed') await delay(100);
+        if (progress.missionStars[mission.id] !== 3) throw new Error('Flight did not earn three stars');
+        status.textContent = t('demo.result', { stage: step });
+        await delay(950);
+      }
+      status.textContent = t('demo.finale');
+      // The regular final landing opens the film. Show its opening and its victory card.
+      if (!cutscene.isOpen) throw new Error('Finale did not open');
+      await delay(4500);
+      cutscene.skipToOath();
+      await delay(1200);
+      cutscene.finish();
+      status.textContent = t('demo.done');
+    } catch (error) {
+      console.error(error);
+      status.textContent = t('demo.failed', { stage: step });
+    } finally {
+      demoRunning = false;
+      background.forEach(el => { el.inert = false; });
+      button.dataset.i18n = 'demo.again';
+      button.textContent = t('demo.again');
+    }
+  });
 }
 
 (window as unknown as Record<string, unknown>).__cg = {
@@ -1674,7 +1759,8 @@ function frame(now: number): void {
     let plane: Vector3 | null = null;
     if ((flight.mode === 'flying' || flight.mode === 'landed') && flight.track) {
       const tr = flight.track;
-      const ft = freezeAt !== null ? freezeAt * tr.durationSec : (now - flight.start) / 1000;
+      const elapsed = (now - flight.start) / 1000;
+      const ft = demoRunning ? elapsed * 5 : freezeAt !== null ? freezeAt * tr.durationSec : elapsed;
       flight.t = ft;
       const s = sampleAt(tr, ft);
       poseObject(stage.anchor, s);

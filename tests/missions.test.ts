@@ -23,6 +23,21 @@ import { simulateFlight } from '../src/sim/index';
 import { buildSpec, buildSpecWithFacts } from '../src/spec/index';
 import { buildShowroomSpec, SHOWROOM_SKINS, skinUnlockProgress } from '../src/spec/showroom';
 
+// Minimum insertions, deletions and replacements of nonblank lines; indentation counts.
+function editedLines(before: string, after: string): number {
+  const original = before.split('\n').filter(line => line.trim());
+  const target = after.split('\n').filter(line => line.trim());
+  let costs = Array.from({ length: target.length + 1 }, (_, i) => i);
+  original.forEach((line, i) => {
+    const next = [i + 1];
+    target.forEach((other, j) => {
+      next.push(Math.min(costs[j + 1]! + 1, next[j]! + 1, costs[j]! + Number(line !== other)));
+    });
+    costs = next;
+  });
+  return costs[target.length]!;
+}
+
 describe('Flight Academy 6-stage campaign & 3-step Auto-Fix Assist', () => {
   it('exposes 6 ordered Python missions resolvable by step or id', () => {
     expect(MISSIONS.map((m) => m.step)).toEqual([1, 2, 3, 4, 5, 6]);
@@ -32,7 +47,7 @@ describe('Flight Academy 6-stage campaign & 3-step Auto-Fix Assist', () => {
   });
 
   it.each(MISSIONS.map((m) => [m.step, m.id, m] as const))(
-    'Stage %i (%s): starter fails gate(s), 3 progressive rescueSteps monotonically upgrade & earn 3★',
+    'Stage %i (%s): equal-sized assists improve the score and the completed solution earns 3★',
     (_step, _id, mission) => {
       // 1. Starter code must NOT pass on its own (0 stars), must NEVER pass all 5 gates, and Stage 6 must crash outright!
       const starter = buildSpecWithFacts(mission.starterCode, { language: mission.language });
@@ -59,12 +74,21 @@ describe('Flight Academy 6-stage campaign & 3-step Auto-Fix Assist', () => {
 
       // 3. Progressive 3-charge Auto-Fix Assist (`rescueSteps[0..2]`): each step strictly improves score!
       expect(mission.rescueSteps).toHaveLength(MAX_MISSION_ASSISTS);
-      expect(mission.rescueSteps[2]).toBe(mission.solutionCode);
-
+      let previousCode = mission.starterCode;
+      const editCounts: number[] = [];
       let prevTotal = starter.spec.total;
       mission.rescueSteps.forEach((stepCode, idx) => {
         const st = buildSpecWithFacts(stepCode, { language: mission.language });
         const tr = simulateFlight(st.spec);
+        editCounts.push(editedLines(previousCode, stepCode));
+        previousCode = stepCode;
+        const stars = mission.evaluate(stepCode, st.facts, st.spec, tr).stars;
+        if (idx === 0) expect(stars).toBe(0);
+        if (idx === 2 && mission.step >= 5) {
+          expect(st.spec.findings.filter(f => f.severity === 'error').map(f => f.ruleId)).toEqual([mission.manualFixRule]);
+          expect(stars).toBe(0);
+          expect(editedLines(stepCode, mission.solutionCode)).toBe(1);
+        } else if (idx === 2) expect(stepCode).toBe(mission.solutionCode);
         expect(st.facts.syntax.ok).toBe(true);
         expect(st.spec.total).toBeGreaterThan(prevTotal);
         prevTotal = st.spec.total;
@@ -74,8 +98,10 @@ describe('Flight Academy 6-stage campaign & 3-step Auto-Fix Assist', () => {
           expect(tr.gatesPassed).toBe(5);
         }
       });
+      expect(new Set(editCounts).size).toBe(1);
+      expect(editCounts[0]).toBeGreaterThan(0);
 
-      // 4. Reference solution (rescueSteps[2]) passes every pre-flight check, beats starter distance, and earns 3★!
+      // 4. The finished reference solution passes every check and earns three stars.
       const sol = buildSpecWithFacts(mission.solutionCode, { language: mission.language });
       const solTrack = simulateFlight(sol.spec);
       const solEval = mission.evaluate(mission.solutionCode, sol.facts, sol.spec, solTrack);
@@ -94,6 +120,7 @@ describe('Classroom 1:1 Chinese Pseudocode <-> Python bridge', () => {
       [`${m.id}:starter`, m.starterCode] as [string, string],
       [`${m.id}:step1`, m.rescueSteps[0]] as [string, string],
       [`${m.id}:step2`, m.rescueSteps[1]] as [string, string],
+      [`${m.id}:step3`, m.rescueSteps[2]] as [string, string],
       [`${m.id}:solution`, m.solutionCode] as [string, string],
     ]),
     ...PRESETS.filter((p) => p.language === 'python').map((p) => [`preset:${p.id}`, p.code] as [string, string]),

@@ -58,6 +58,7 @@ import { brassMaterial } from './materials/paperMaterial';
 import { getStageRealm, type StageRealmId } from './stageRealms';
 import { THEMES, type ThemeDef, type ThemeId } from './themes';
 import { ArcPool, BLOOM_LAYER } from './vfx';
+import './rebirthSky.css';
 
 export type Quality = 'high' | 'low';
 /** 4-beat cinematic camera: workbench orbit, Tesla charge, chase, landing; `returning` eases back. */
@@ -70,6 +71,9 @@ export const WORKBENCH_FOV = 36;
 const HERO_SCALE = Math.tan((20 * Math.PI) / 180) / Math.tan((18 * Math.PI) / 180);
 export const HERO_TARGET = new Vector3(0, -0.06, -0.1);
 export const HERO_CAMERA = new Vector3(1.12, 0.52, 1.36).sub(HERO_TARGET).multiplyScalar(HERO_SCALE).add(HERO_TARGET);
+// Film framing fitted to the nose, tail and wing tips of the white glider in the 16:9 end frame.
+const REBIRTH_CAMERA = new Vector3(1.66, 0.637, 2.214);
+const REBIRTH_TARGET = new Vector3(0.29, 0.117, 0.194);
 /** Exploded view: camera eases ~38 % farther back and the FOV widens slightly so all 6 modules fit. */
 export const EXPLODE_PULLBACK = 1.38;
 const EXPLODE_FOV_ADD = 4;
@@ -343,6 +347,7 @@ export class Stage {
   private readonly stash = new Map<Object3D, Material | Material[]>();
   private leftInset = 0;
   private widgetMode = false;
+  private rebirthSky: 'film' | 'preview' | null = null;
   private zoom = 1;
   private zoomTarget = 1;
   private zoomV = 0;
@@ -716,6 +721,26 @@ export class Stage {
     this.applyThemeAndRealm();
   }
 
+  /** Use the clear-sky film plate behind the live model at the end of the prologue. */
+  setRebirthSky(mode: 'film' | 'preview' | null): void {
+    if (this.rebirthSky === mode) return;
+    const leavingFilm = this.isRebirthFilm;
+    this.rebirthSky = mode;
+    if (mode) this.container.dataset.rebirthSky = mode;
+    else delete this.container.dataset.rebirthSky;
+    if (mode === 'film' || leavingFilm) {
+      this.zoom = this.zoomTarget = 1;
+      this.zoomV = 0;
+      this.camera.position.copy(mode === 'film' ? REBIRTH_CAMERA : HERO_CAMERA);
+      this.controls.target.copy(mode === 'film' ? REBIRTH_TARGET : HERO_TARGET);
+      this.controls.update();
+    }
+    this.syncEnvVisibility();
+    this.resize();
+  }
+
+  get isRebirthFilm(): boolean { return this.rebirthSky === 'film'; }
+
   private applyThemeAndRealm(): void {
     const t = this.theme;
     const id = t.id;
@@ -773,7 +798,7 @@ export class Stage {
 
   /** Hides skybox, floor, grid, motes, shadow, and launch plinth/rail when floating as a frameless 3D glider in Code Studio. */
   private syncEnvVisibility(): void {
-    const w = this.widgetMode;
+    const w = this.widgetMode || this.rebirthSky !== null;
     const id = this.theme.id;
     const rp = getStageRealm(this.realm)?.palettes[id] ?? null;
     this.sky.visible = !w;
@@ -1035,6 +1060,11 @@ export class Stage {
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
+    // Match the film's 16:9 crop, including the contained frame on portrait phones.
+    const aspectScale = this.camera.aspect / (16 / 9);
+    this.camera.zoom = this.rebirthSky === 'film'
+      ? 2.8 * (this.camera.aspect <= 0.75 ? aspectScale : Math.max(1, aspectScale))
+      : 1;
     // Centre the glider in the free area right of the code card when full-screen; clear offset inside the floating widget.
     const shift = !this.widgetMode && w > 900 ? this.leftInset / 2 : 0;
     if (shift !== 0) this.camera.setViewOffset(w, h, -shift, 0, w, h);
@@ -1143,7 +1173,7 @@ export class Stage {
       shook = true;
     }
 
-    if (this.widgetMode) {
+    if (this.widgetMode || this.rebirthSky) {
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.render(this.scene, this.camera);
     } else if (this.bloomComposer && this.finalComposer) {

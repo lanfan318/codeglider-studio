@@ -120,11 +120,15 @@
         <div id="ide-sash" class="ide-sash" role="separator" aria-orientation="vertical" data-i18n-title="studio.sashTip" title="Drag border to resize sidebar"></div>
 
         <main id="ide-editor" class="ide-main">
+          <details id="compact-question" class="compact-question" hidden>
+            <summary></summary>
+            <p></p>
+          </details>
           <div id="tutorial-bar" class="tutorial-bar" hidden></div>
           <div id="editor-bar" class="editor-bar"></div>
           <div id="part-link-bar" class="part-link-bar" hidden></div>
-          <div id="inline-blanks" class="inline-blanks" hidden></div>
-          <div class="editor">
+          <div id="inline-blanks" class="inline-blanks" role="tabpanel" aria-labelledby="cv-fill" hidden></div>
+          <div id="source-panel" class="editor">
             <div id="code-gutter" class="code-gutter" aria-hidden="true"></div>
             <div class="code-stage">
               <pre id="code-hl" class="code-layer" aria-hidden="true"></pre>

@@ -94,10 +94,16 @@ export function nextLineRepair(mission: MissionDef, code: string, slot?: number)
   for (const [index, [before, after]] of repairs.entries()) {
     if (slot !== undefined && index !== slot) continue;
     const normalized = (s: string) => s.trim().replace(/;$/, '').trimEnd();
-    const prefix = before.trim().split('___')[0]!;
-    const i = lines.findIndex(line => normalized(line) === before.trim() ||
-      (mission.quizKind === 'fill' && /__/.test(line) && line.trim().startsWith(prefix)));
-    if (i < 0) continue;
+    let i = lines.findIndex(line => normalized(line) === before.trim());
+    if (i < 0 && mission.quizKind === 'fill') {
+      const [prefix, suffix] = before.split(/___[123]___/);
+      if (suffix === undefined) continue;
+      // An inline field can already contain an attempted answer. Match its surrounding template.
+      const matches = (line: string) => line.startsWith(prefix!) && line.trimEnd().endsWith(suffix);
+      i = lines.findIndex(matches);
+      if (i >= 0 && lines.slice(i + 1).some(matches)) continue;
+    }
+    if (i < 0 || normalized(lines[i]!) === after.trim()) continue;
     lines[i] = after;
     return lines.join('\n');
   }

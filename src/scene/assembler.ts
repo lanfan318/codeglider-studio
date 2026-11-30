@@ -576,6 +576,13 @@ export class Assembler {
     this.applyNode(node);
   }
 
+  /** A skipped prologue can cut straight from gold to white in a single frame. */
+  settleAssembly(): void {
+    for (const node of this.nodes.values()) this.snapNode(node);
+    for (const node of this.dying) node.scale.snap();
+    this.sheetScale.snap();
+  }
+
   private kill(node: Node, instant: boolean): void {
     node.dying = true;
     node.scale.target = 0;
@@ -874,7 +881,7 @@ export class Assembler {
     }
     const still = this.opts.freeze;
     // Idle hover pose + optional 360° celebratory Upgrade Ceremony (the flight controller owns the anchor pose while flying).
-    const motion = still || this.opts.reducedMotion || this.flying ? 0 : 1;
+    const motion = still || this.opts.reducedMotion || this.flying || this.stage.isRebirthFilm ? 0 : 1;
     let upLift = 0;
     let upRoll = 0;
     let upPitch = 0;

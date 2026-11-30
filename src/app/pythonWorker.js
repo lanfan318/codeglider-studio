@@ -11,7 +11,9 @@ self.onmessage = ({ data: { code, inputs, optimization } }) => {
   delete Sk.builtins.jseval;
   let sorted;
   const results = inputs.map(input => {
-    const lines = input.split('\n');
+    const lines = input.replace(/\r\n?/g, '\n').split('\n');
+    // A final newline terminates the last input line; an additional newline supplies a blank answer.
+    if (lines.at(-1) === '') lines.pop();
     let cursor = 0;
     let actual = '';
     Sk.configure({

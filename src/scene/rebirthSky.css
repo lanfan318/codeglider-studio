@@ -1,0 +1,21 @@
+.stage[data-rebirth-sky] {
+  position: relative;
+  isolation: isolate;
+}
+
+.stage[data-rebirth-sky]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #48aff7 url('./rebirth-sky.webp') center / cover no-repeat;
+}
+
+.stage[data-rebirth-sky='preview']::before {
+  mask-image: radial-gradient(ellipse, #000 35%, transparent 74%);
+}
+
+@media (max-aspect-ratio: 3/4) {
+  .stage[data-rebirth-sky='film']::before { background-size: contain; }
+}

@@ -184,6 +184,9 @@ export class Inspector {
   private readonly gradeNote: HTMLElement;
   private readonly tutorialBar: HTMLElement;
   private readonly editorBar: HTMLElement;
+  private readonly compactQuestion: HTMLDetailsElement;
+  private editorMarkup = '';
+  private academyMarkup = '';
   private readonly startBtn: HTMLButtonElement;
   private readonly partBar: HTMLElement;
   private readonly gutter: HTMLElement;
@@ -242,6 +245,7 @@ export class Inspector {
     this.gradeNote = q('#grade-note');
     this.tutorialBar = q('#tutorial-bar');
     this.editorBar = q('#editor-bar');
+    this.compactQuestion = q<HTMLDetailsElement>('#compact-question');
     this.startBtn = q<HTMLButtonElement>('#studio-start-btn');
     this.partBar = q('#part-link-bar');
     this.gutter = q('#code-gutter');
@@ -285,6 +289,20 @@ export class Inspector {
       if (!b) return;
       const next = b.dataset.cview as CodeViewMode;
       if (next === 'pseudo' || next === 'code' || next === 'fill') this.setCodeView(next);
+    });
+    this.editorBar.addEventListener('keydown', e => {
+      const tabs = Array.from(this.editorBar.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+      const current = tabs.indexOf(e.target as HTMLButtonElement);
+      if (current < 0) return;
+      const next = {
+        ArrowLeft: (current + tabs.length - 1) % tabs.length,
+        ArrowRight: (current + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      tabs[next]!.click();
     });
 
     this.tutorialBar.addEventListener('click', (e) => {
@@ -433,19 +451,34 @@ export class Inspector {
     if (this.codeView === 'fill' && !canFill) this.codeView = 'code';
     const inline = this.codeView === 'fill';
     this.blanks.root.hidden = !inline;
-    this.textarea.closest<HTMLElement>('.editor')!.hidden = inline;
+    const source = this.textarea.closest<HTMLElement>('.editor')!;
+    source.hidden = inline;
     if (this.language !== 'python') {
+      this.editorMarkup = '';
+      source.removeAttribute('role');
+      source.removeAttribute('aria-labelledby');
       this.editorBar.innerHTML = `<span class="eb-note">📘 ${esc(t(`language.${this.language}`))}</span>`;
       return;
     }
     const ps = this.isPseudoActive;
-    this.editorBar.innerHTML = `
+    source.setAttribute('role', 'tabpanel');
+    source.setAttribute('aria-labelledby', ps ? 'cv-pseudo' : 'cv-code');
+    const tab = (mode: CodeViewMode, label: string) => {
+      const active = this.codeView === mode;
+      return `<button type="button" role="tab" id="cv-${mode}" aria-controls="${mode === 'fill' ? 'inline-blanks' : 'source-panel'}" aria-selected="${active}" tabindex="${active ? 0 : -1}" class="cv-btn${active ? ' on' : ''}" data-cview="${mode}">${label}</button>`;
+    };
+    const markup = `
       <div class="cv-toggle" role="tablist" aria-label="${esc(t('editor.viewLabel'))}">
-        ${canFill ? `<button type="button" role="tab" aria-selected="${inline}" class="cv-btn${inline ? ' on' : ''}" data-cview="fill">${esc(t('school.inlineView'))}</button>` : ''}
-        <button type="button" role="tab" aria-selected="${ps}" class="cv-btn${ps ? ' on' : ''}" data-cview="pseudo">📝 ${esc(t('editor.view.pseudo'))}</button>
-        <button type="button" role="tab" aria-selected="${!ps && !inline}" class="cv-btn${ps || inline ? '' : ' on'}" data-cview="code">🐍 ${esc(t('editor.view.python'))}</button>
+        ${canFill ? tab('fill', esc(t('school.inlineView'))) : ''}
+        ${tab('pseudo', '📝 ' + esc(t('editor.view.pseudo')))}
+        ${tab('code', '🐍 ' + esc(t('editor.view.python')))}
       </div>
-      <span class="eb-note">${esc(t(inline ? 'school.inlineTip' : ps ? 'editor.note.pseudo' : 'editor.note.python'))}</span>`;
+      <span class="eb-note">${esc(t(inline ? 'school.inlineTip' : mission?.quizKind ? 'school.editorKeys' : ps ? 'editor.note.pseudo' : 'editor.note.python'))}</span>`;
+    if (markup !== this.editorMarkup) {
+      const refocus = this.editorBar.contains(document.activeElement);
+      this.editorBar.innerHTML = this.editorMarkup = markup;
+      if (refocus) this.editorBar.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.focus({ preventScroll: true });
+    }
   }
 
   private bindSidebarResize(): void {
@@ -477,6 +510,12 @@ export class Inspector {
 
   private handleEditorKey(e: KeyboardEvent): void {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (this.activeMission?.publicSample) this.pythonConsole.focus();
+      else (this.editorBar.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? this.startBtn).focus();
+      return;
+    }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return;
     const unit = this.language === 'python' ? '    ' : '  ';
     if (e.key === 'Tab') {
@@ -566,9 +605,11 @@ export class Inspector {
     if (!this.progress || route !== this.route || mission?.id !== this.activeMission?.id) {
       this.setCompactPane(mission && mission.quizKind !== 'fill' ? 'tools' : 'editor');
     }
-    if (mission?.id !== this.activeMission?.id) {
+    const changedMission = mission?.id !== this.activeMission?.id;
+    if (changedMission) {
       this.hintOpen = false;
       this.openQuizHint = null;
+      this.compactQuestion.open = mission?.quizKind === 'fill';
       if (mission?.quizKind === 'fill') {
         this.codeView = 'fill';
         this.textarea.value = this.canonicalCode;
@@ -578,6 +619,7 @@ export class Inspector {
     this.pythonConsole.setMission(mission);
     this.route = route;
     this.activeMission = mission;
+    if (changedMission) this.renderCompactQuestion();
     this.renderEditorBar();
     this.activeMissionEval = evalRes;
     this.progress = progress;
@@ -659,7 +701,7 @@ export class Inspector {
     const hintButtons = m.lineRepairs?.map((_, i) =>
       `<button type="button" class="ac-mini" data-quiz-hint="${i}" aria-expanded="${i === slot}">${usedSlots.includes(i) ? '✓ ' : ''}${esc(t('school.hintNumber', { n: i + 1 }))}</button>`).join(' ');
 
-    this.academyBar.innerHTML = `
+    const markup = `
       <div class="ac-top">
         <div class="ac-steps">${stepsHtml}</div>
         <button type="button" class="ac-tool${prog.teacherUnlockAll ? ' on' : ''}" data-act="m-unlock" title="${esc(t('mission.ui.teacherUnlock'))}">${unlockLabel}</button>
@@ -691,6 +733,24 @@ export class Inspector {
         ${fixLine ? `<button type="button" class="ac-hint" data-fix-line="${fixLine}">${esc(t(`${m.examples ? 'school' : 'mission'}.m${m.step}.manualFix`, { line: fixLine }))}</button>` : ''}
         ${hintHtml}
       </div>`;
+    if (markup !== this.academyMarkup) {
+      const active = document.activeElement;
+      const key = active instanceof HTMLButtonElement && this.academyBar.contains(active)
+        ? Array.from(active.attributes).find(a => ['data-quiz-hint', 'data-act', 'data-mstep', 'data-fix-line'].includes(a.name)) : undefined;
+      this.academyBar.innerHTML = this.academyMarkup = markup;
+      if (key) {
+        const match = this.academyBar.querySelector<HTMLButtonElement>(`button[${key.name}="${CSS.escape(key.value)}"]:enabled`);
+        (match ?? this.academyBar.querySelector<HTMLButtonElement>('[data-quiz-hint][aria-expanded="true"]'))?.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  private renderCompactQuestion(): void {
+    const mission = this.activeMission;
+    this.compactQuestion.hidden = !mission?.quizKind;
+    if (!mission?.quizKind) return;
+    this.compactQuestion.querySelector('summary')!.textContent = t('school.question', { n: mission.step }) + ' · ' + t(mission.titleKey);
+    this.compactQuestion.querySelector('p')!.textContent = t(mission.storyKey);
   }
 
   private renderQuizStatus(m: MissionDef, ev: MissionEvaluation | null): void {
@@ -792,6 +852,7 @@ export class Inspector {
 
   relabel(): void {
     this.renderSamples();
+    this.renderCompactQuestion();
     this.renderTutorialBar();
     this.renderEditorBar();
     this.renderChips();

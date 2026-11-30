@@ -109,7 +109,7 @@ function loadProgress(): ProgressState {
 
 let progress: ProgressState = loadProgress();
 let missionDrafts: Record<string, string> = {};
-const firstQuizScores = new Map<string, number>();
+const firstQuizScores = new Map<string, Promise<number>>();
 const usedQuizHints = new Map<string, number[]>();
 const quizSubmissions = new Map<string, { code: string; result: MissionEvaluation }>();
 let activeMission: MissionDef | null = null;
@@ -206,6 +206,7 @@ let pendingSkinUpgradeCeremony = false;
 
 const cutscene = new SabotageCutscene({
   onPreparePeak: () => {
+    stage?.setRebirthSky(null);
     setExplode(false);
     previewShowroomSkin(SHOWROOM_SKINS[0]!);
     if (course) course.group.visible = false;
@@ -215,6 +216,7 @@ const cutscene = new SabotageCutscene({
     if (!cutscene.isVideoAudioActive) synth.chime();
   },
   onPrepareAscension: () => {
+    stage?.setRebirthSky(null);
     setExplode(false);
     const overdriveSkin = SHOWROOM_SKINS.find((s) => s.id === 'celestial-overdrive') ?? SHOWROOM_SKINS[0]!;
     previewShowroomSkin(overdriveSkin);
@@ -257,6 +259,7 @@ const cutscene = new SabotageCutscene({
     setExplode(true);
   },
   onDegradeToWhiteModel: () => {
+    stage?.setRebirthSky('film');
     if (stage) {
       stage.anchor.position.set(0, 0, 0);
       stage.anchor.rotation.set(0, 0, 0);
@@ -268,7 +271,8 @@ const cutscene = new SabotageCutscene({
     const whiteBroken = applySkinAppearance(rawBroken, 'white_model');
     state.stageSpec = whiteBroken;
     labelCache = new Map();
-    assembler?.update(whiteBroken, starterMission.starterCode, starterMission.fileName, false, 'white_model');
+    assembler?.update(whiteBroken, starterMission.starterCode, starterMission.fileName, true, 'white_model');
+    assembler?.settleAssembly();
     hud.setTelemetry(whiteBroken, whiteBroken.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((a, i) => a + i.count, 0));
     stage?.triggerShake(0.034, 0.7, false);
   },
@@ -631,6 +635,10 @@ function syncStageRealm(): void {
   document.body.dataset.realm = realm ? String(realm) : '';
   stage?.setRealm(realm);
   course?.setRealm(realm);
+  if (!cutscene.isOpen) {
+    const firstPreview = defaults.mode === 'classroom' && realm === 1 && state.screen === 'studio' && flight.mode === 'workbench';
+    stage?.setRebirthSky(firstPreview ? 'preview' : null);
+  }
 }
 
 function syncStageViewport(): void {
@@ -1133,9 +1141,23 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
   synth.crackle(CHARGE_SEC);
 }
 
+type QuizScore = { points: number; first: number; total: number };
+
+async function scoreSubmission(mission: MissionDef, run: Promise<ExampleOutput[]>): Promise<QuizScore> {
+  const points = run.then(outputs => {
+    const passed = outputs.filter(output => output.passed).length;
+    return mission.optimization && outputs.some(output => !output.optimizationMet) ? Math.min(2, passed) : passed;
+  });
+  // Reserve the first submission before grading. Edits, retries or leaving a flight cannot replace it.
+  if (!firstQuizScores.has(mission.id)) firstQuizScores.set(mission.id, points);
+  const first = firstQuizScores.get(mission.id)!;
+  const scores = await Promise.all(firstQuizScores.values());
+  return { points: await points, first: await first, total: scores.reduce((sum, n) => sum + n, 0) };
+}
+
 /** `▶ 开始`: launches the player's own current glider! */
 let launchRequest = 0;
-let exampleRun: { mission: MissionDef; code: string; outputs: ExampleOutput[] } | null = null;
+let exampleRun: { mission: MissionDef; code: string; outputs: ExampleOutput[]; quizScore?: QuizScore } | null = null;
 async function launchOwn(): Promise<void> {
   syncCode();
   const mission = activeMission;
@@ -1145,10 +1167,11 @@ async function launchOwn(): Promise<void> {
     const { code, screen, spec, facts } = state;
     if (!spec || !facts) return;
     const mode = flight.mode;
-    const outputs = await runExamples(code, mission.examples, mission.optimization);
+    const run = runExamples(code, mission.examples, mission.optimization);
+    const [outputs, quizScore] = await Promise.all([run, mission.quizKind ? scoreSubmission(mission, run) : undefined]);
     if (request !== launchRequest || mission !== activeMission || inspector.code !== code ||
         state.spec !== spec || state.screen !== screen || flight.mode !== mode || cutscene.isOpen) return;
-    exampleRun = { mission, code, outputs };
+    exampleRun = { mission, code, outputs, quizScore };
     const verdict = mission.evaluate(code, facts, spec, null, outputs);
     submittedTrack = simulateFlight(spec, verdict.contractPassed ? 'pass' : 'fail');
   }
@@ -1311,14 +1334,7 @@ function land(): void {
     syncAllScreens();
   }
   const awakenedDef = awakenedSkinId ? getArtifactSkin(awakenedSkinId) : null;
-  let quizScore;
-  if (activeMission?.quizKind && missionEval?.outputs) {
-    const outputs = missionEval.outputs;
-    const passed = outputs.filter(o => o.passed).length;
-    const points = activeMission.optimization && outputs.some(o => !o.optimizationMet) ? Math.min(2, passed) : passed;
-    if (!firstQuizScores.has(activeMission.id)) firstQuizScores.set(activeMission.id, points);
-    quizScore = { points, first: firstQuizScores.get(activeMission.id)!, total: [...firstQuizScores.values()].reduce((sum, n) => sum + n, 0) };
-  }
+  const quizScore = missionEval?.outputs ? exampleRun?.quizScore : undefined;
   const resultPayload: Parameters<Hud['showResult']>[0] = {
     labEntryStep: state.route === 'lab' ? defaultAcademyStep() : undefined,
     grade: flight.grade,

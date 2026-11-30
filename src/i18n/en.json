@@ -915,10 +915,11 @@
   "cutscene.useBuiltin3d": "Switch to Built-in 3D Cutscene",
   "cutscene.useFlowVideo": "Play the built-in film",
   "cutscene.filmTitle": "Prologue · Gilded Wings",
+  "cutscene.captions": "Captions",
   "cutscene.filmReady": "Your paper glider is ready",
-  "cutscene.filmBeat1": "Gilded wings sweep past the arches.",
-  "cutscene.filmBeat2": "A crosswind strips the foil from the wings.",
-  "cutscene.filmBeat3": "The wind settles. The white glider returns to its launch pad.",
+  "cutscene.filmBeat1": "The gilded glider enters the storm. One edge of its shield goes dark.",
+  "cutscene.filmBeat2": "A lightning dragon strikes the crack. The shield and its gilded wings shatter.",
+  "cutscene.filmBeat3": "As the clouds part, the white sheet folds into a glider beneath a clear sky.",
   "cutscene.ascend.kicker": "Hidden Finale · Grandmaster {name}'s Second Tribulation",
   "cutscene.ascend.beat1.tag": "Finale Act I · Returning to Challenge the Heavens ({name})",
   "cutscene.ascend.beat1.line": "Tempered across all six realms, `{name}` reforged flawless source code and rockets fearlessly back into the roaring violet eye of the Nine-Heavens Tribulation!",
@@ -984,5 +985,6 @@
   "realm.5.name": "Cyber Storm Matrix",
   "realm.5.tag": "High-Voltage Neon Pylons · Floating Hex Monoliths · Storm Arcs",
   "realm.6.name": "Celestial Zenith Sanctum",
-  "realm.6.tag": "24K Gold Colonnade · Giant Spinning Astrolabes · Starlight Skyway"
+  "realm.6.tag": "24K Gold Colonnade · Giant Spinning Astrolabes · Starlight Skyway",
+  "school.editorKeys": "Tab to indent · Esc to focus self-test input"
 }

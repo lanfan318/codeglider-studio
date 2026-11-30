@@ -13,9 +13,9 @@ const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</co
 const IDB_NAME = 'cg.cutsceneMedia.v1';
 const IDB_STORE = 'videos';
 const IDB_KEY = 'sabotage';
-/** The opening was rendered with the Monument stage and the playable glider meshes. */
+/** Offline builds embed both films so that a single HTML also contains the finale. */
 const BUILTIN_FAIL_VIDEO_SRC = __OPENING_FILM__;
-const BUILTIN_WIN_VIDEO_SRC = './ascension.mp4';
+const BUILTIN_WIN_VIDEO_SRC = __FINALE_FILM__;
 
 export type CutsceneMode = 'tribulation_fail' | 'ascension_win';
 
@@ -141,6 +141,7 @@ export class SabotageCutscene {
   private firedStrike = false;
   private firedMorph = false;
   private firedOath = false;
+  private captionsOn = false;
   private customVideoUrl: string | null = null;
   private preferBuiltin3d = false;
   private builtinFailFailed = false;
@@ -211,6 +212,11 @@ export class SabotageCutscene {
       else if (act === 'begin-map') this.finish(true);
       else if (act === 'replay') this.play(this.pilotName, this.mode);
       else if (act === 'load-video') this.fileInput.click();
+      else if (act === 'captions') {
+        this.captionsOn = !this.captionsOn;
+        this.subBox.hidden = !this.captionsOn;
+        b.setAttribute('aria-pressed', String(this.captionsOn));
+      }
       else if (act === 'clear-video') void this.removeCustomVideo();
       else if (act === 'use-3d') {
         this.preferBuiltin3d = true;
@@ -251,6 +257,8 @@ export class SabotageCutscene {
         this.videoEl.classList.remove('fading');
         if (this.active) {
           this.startMs = performance.now();
+          this.subBox.hidden = this.firedOath;
+          this.lastBeat = -1;
           this.renderTopHud();
         }
       }
@@ -322,6 +330,7 @@ export class SabotageCutscene {
     this.oathCard.hidden = true;
     this.subBox.hidden = false;
     this.root.hidden = false;
+    this.root.classList.remove('clear-sky');
     document.body.dataset.cutscene = 'active';
     this.resizeCanvas();
 
@@ -333,6 +342,7 @@ export class SabotageCutscene {
     const videoSrc = wantCustom ? this.customVideoUrl : wantBuiltin ? builtinSrc : null;
     this.activeVideoKind = wantCustom ? 'custom' : wantBuiltin ? 'builtin' : 'none';
     this.root.classList.toggle('model-film', wantBuiltin && !isAscend);
+    this.subBox.hidden = wantBuiltin && !isAscend && !this.captionsOn;
 
     if (videoSrc) {
       this.videoEl.classList.remove('fading');
@@ -346,7 +356,7 @@ export class SabotageCutscene {
       if (p) {
         void p.catch(() => {
           // If browser blocks unmuted autoplay, gracefully fall back to muted playback so the video never stalls.
-          if (!this.active || this.activeVideoKind === 'none') return;
+          if (!this.active || this.firedOath || this.activeVideoKind === 'none' || this.videoEl.getAttribute('src') !== videoSrc) return;
           this.videoEl.muted = true;
           this.renderTopHud();
           void this.videoEl.play().catch(() => {});
@@ -373,31 +383,38 @@ export class SabotageCutscene {
       const useVideoClock = this.isVideoMode && !this.videoEl.paused && this.videoEl.currentTime > 0.02;
       this.elapsed = useVideoClock ? this.videoEl.currentTime : (now - this.startMs) / 1000;
       this.stepTimeline(this.elapsed);
-      this.drawVfx(this.elapsed);
-      this.raf = requestAnimationFrame(tick);
+      if (!this.root.classList.contains('model-film')) this.drawVfx(this.elapsed);
+      if (!this.firedOath) this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   }
 
   skipToOath(): void {
-    if (!this.active) return;
+    if (!this.active || this.firedOath) return;
+    cancelAnimationFrame(this.raf);
     this.firedStrike = true;
     if (!this.firedMorph) {
       this.firedMorph = true;
       if (this.mode === 'ascension_win') this.cb.onAscendAwaken?.();
       else this.cb.onDegradeToWhiteModel();
     }
+    this.firedOath = true;
+    this.root.classList.add('clear-sky');
     if (this.isVideoMode) {
       this.videoEl.pause();
-      this.videoEl.classList.add('fading');
+      const holdSky = this.root.classList.contains('model-film') && !document.querySelector('#stage canvas');
+      this.videoEl.classList.toggle('fading', !holdSky);
+      if (holdSky) {
+        const seekEnd = () => {
+          if (this.active && this.firedOath && Number.isFinite(this.videoEl.duration))
+            this.videoEl.currentTime = Math.max(0, this.videoEl.duration - 0.05);
+        };
+        if (this.videoEl.readyState >= 1) seekEnd();
+        else this.videoEl.addEventListener('loadedmetadata', seekEnd, { once: true });
+      }
     }
-    if (!this.firedOath) {
-      this.firedOath = true;
-      this.cb.onRebornOath();
-      this.showOathCard();
-    }
-    const oathEnd = this.isVideoMode ? SabotageCutscene.V_OATH : SabotageCutscene.T_OATH;
-    this.startMs = performance.now() - (oathEnd + 0.2) * 1000;
+    this.cb.onRebornOath();
+    this.showOathCard();
     this.renderTopHud();
   }
 
@@ -470,7 +487,7 @@ export class SabotageCutscene {
     if (this.mode === 'ascension_win') {
       return { tStrike: SabotageCutscene.V_WIN_STRIKE, tMorph: SabotageCutscene.V_WIN_MORPH };
     }
-    if (this.activeVideoKind === 'builtin') return { tStrike: 3.45, tMorph: 5.85 };
+    if (this.activeVideoKind === 'builtin') return { tStrike: 5.5, tMorph: 10.8 };
     return { tStrike: SabotageCutscene.V_FAIL_STRIKE, tMorph: SabotageCutscene.V_FAIL_MORPH };
   }
 
@@ -490,6 +507,7 @@ export class SabotageCutscene {
     }
     if (sec >= tMorph && !this.firedMorph) {
       this.firedMorph = true;
+      this.root.classList.add('clear-sky');
       if (isAscend) this.cb.onAscendAwaken?.();
       else this.cb.onDegradeToWhiteModel();
     }
@@ -500,16 +518,7 @@ export class SabotageCutscene {
           ? SabotageCutscene.V_OATH
           : SabotageCutscene.T_OATH;
 
-    if (sec >= oathTrigger && !this.firedOath) {
-      this.firedOath = true;
-      if (hasVideo) {
-        this.videoEl.pause();
-        this.videoEl.classList.add('fading');
-      }
-      this.cb.onRebornOath();
-      this.showOathCard();
-      this.renderTopHud();
-    }
+    if (sec >= oathTrigger && !this.firedOath) this.skipToOath();
     if (!this.firedOath) {
       this.updateSubtitles(sec);
     }
@@ -526,12 +535,15 @@ export class SabotageCutscene {
           : `<span class="cs-mode-tag">${isAscend ? `🌌 ${esc(t('cutscene.ascend.kicker', { name }))}` : `⚡ ${esc(t('cutscene.kicker', { name }))}`}</span>`;
     const muteBtn =
       this.isVideoMode && !this.firedOath
-        ? `<button type="button" class="cs-skip-btn cs-mute-btn${this.videoEl.muted ? ' sound-cta' : ''}" data-cact="toggle-mute">${this.videoEl.muted ? `🔊 ${esc(t('cutscene.tapUnmute'))}` : `🔊 ${esc(t('cutscene.mute'))}`}</button>`
+        ? `<button type="button" class="cs-skip-btn cs-mute-btn${this.videoEl.muted ? ' sound-cta' : ''}" data-cact="toggle-mute">${esc(t(this.videoEl.muted ? 'cutscene.unmute' : 'cutscene.mute'))}</button>`
         : '';
     const skipBtn = !this.firedOath
       ? `<button type="button" class="cs-skip-btn" data-cact="skip-anim">${esc(t('cutscene.skipAnim'))} ⏭</button>`
       : '';
-    this.topHud.innerHTML = `${modeTag}<div class="cs-top-actions">${muteBtn}${skipBtn}</div>`;
+    const captions = this.root.classList.contains('model-film') && !this.firedOath
+      ? `<button type="button" class="cs-skip-btn" data-cact="captions" aria-pressed="${this.captionsOn}">${esc(t('cutscene.captions'))}</button>`
+      : '';
+    this.topHud.innerHTML = `${modeTag}<div class="cs-top-actions">${captions}${muteBtn}${skipBtn}</div>`;
   }
 
   private renderSkinRoadmap(extraClass = '', ascended = false): string {
@@ -637,7 +649,6 @@ export class SabotageCutscene {
     const w = window.innerWidth;
     const h = window.innerHeight;
     g.clearRect(0, 0, w, h);
-    if (this.activeVideoKind === 'builtin' && this.mode === 'tribulation_fail') return;
 
     const hasCustomVideo = this.isVideoMode;
     const barTarget = Math.round(h * 0.09);

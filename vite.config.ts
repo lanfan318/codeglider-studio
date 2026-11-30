@@ -15,14 +15,16 @@ export default defineConfig(({ mode }) => {
   const single = classroomBuild || mode === 'single' || process.env.SINGLEFILE === '1';
   const classroomDefault = classroomBuild || process.env.CLASSROOM_DEFAULT === '1';
   const outDir = demoBuild ? 'dist-demo' : classroomBuild ? 'dist-classroom' : single ? 'dist-single' : 'dist';
+  const filmUrl = (name: string) => single
+    ? 'data:video/mp4;base64,' + readFileSync(new URL('./public/' + name, import.meta.url)).toString('base64')
+    : './' + name;
   return {
     base: './',
     define: {
       __BUILD_TARGET__: JSON.stringify(demoBuild ? 'demo' : classroomBuild ? 'classroom' : single ? 'single' : 'web'),
       __CLASSROOM_DEFAULT__: JSON.stringify(classroomDefault),
-      __OPENING_FILM__: JSON.stringify(single
-        ? 'data:video/mp4;base64,' + readFileSync(new URL('./public/cutscene.mp4', import.meta.url)).toString('base64')
-        : './cutscene.mp4'),
+      __OPENING_FILM__: JSON.stringify(filmUrl('cutscene.mp4')),
+      __FINALE_FILM__: JSON.stringify(filmUrl('ascension.mp4')),
     },
     plugins: single ? [viteSingleFile({ removeViteModuleLoader: true })] : [],
     build: {

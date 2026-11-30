@@ -914,11 +914,12 @@
   "cutscene.loadVideoTip": "可导入你用 Google Flow 或 Seedance 生成的 MP4/WebM 过场动画，自动配搭主角字幕",
   "cutscene.useBuiltin3d": "切回内置 3D 实时动画",
   "cutscene.useFlowVideo": "播放内置影片",
-  "cutscene.filmTitle": "序章 · 金翼归纸",
+  "cutscene.filmTitle": "序章 · 金翼渡劫",
+  "cutscene.captions": "字幕",
   "cutscene.filmReady": "白纸飞机，准备起飞",
-  "cutscene.filmBeat1": "鎏金纸翼掠过拱门。",
-  "cutscene.filmBeat2": "一阵侧风，吹散了翼上的金箔。",
-  "cutscene.filmBeat3": "风停了。白纸飞机回到起飞台。",
+  "cutscene.filmBeat1": "鎏金纸飞机冲向劫云，护盾的一角暗了下去。",
+  "cutscene.filmBeat2": "雷龙击中裂口，金盾和翼上的金箔一同碎落。",
+  "cutscene.filmBeat3": "劫云散尽，白纸重新折成飞机，在晴空中起航。",
   "cutscene.ascend.kicker": "隐藏关终局 · 编程大能【{name}】再战九霄天劫",
   "cutscene.ascend.beat1.tag": "终局第一幕 · 重登巅峰 · 再临天劫（{name}）",
   "cutscene.ascend.beat1.line": "历尽六界源码淬炼，`{name}` 携无瑕代码重铸 24K 皇家鎏金战机，无畏冲入紫赤翻涌的九霄天劫漩涡！",
@@ -984,5 +985,6 @@
   "realm.5.name": "霓虹雷暴矩阵 · 高压电域",
   "realm.5.tag": "赛博高压电塔 · 悬浮六角力场碑 · 跨域雷暴闪电",
   "realm.6.name": "星穹圣殿 · 终极天阶",
-  "realm.6.tag": "圣金大理石柱廊 · 巨型天体星盘仪 · 银河星尘大道"
+  "realm.6.tag": "圣金大理石柱廊 · 巨型天体星盘仪 · 银河星尘大道",
+  "school.editorKeys": "Tab 缩进 · Esc 转到自测输入"
 }

@@ -190,6 +190,16 @@ describe('High school Python campaign', () => {
     }
   });
 
+  it('repairs an already filled wrong answer without touching other fields or charging for a solved one', () => {
+    const m = CLASSROOM_MISSIONS[3]!;
+    const draft = m.solutionCode.replace('score >= 60', 'score > 60');
+    expect(nextLineRepair(m, draft, 0)).toBeUndefined();
+    expect(nextLineRepair(m, draft, 2)).toBe(m.solutionCode);
+    expect(nextLineRepair(m, m.solutionCode, 2)).toBeUndefined();
+    const extraCondition = draft.replace('    if score > 60:', '    if score < 0:\n        continue\n    if score > 60:');
+    expect(nextLineRepair(m, extraCondition, 2)).toBeUndefined();
+  });
+
   it.each(CLASSROOM_MISSIONS.filter(m => m.optimization))('requires the optimization as well as correct output on stage $step', m => {
     const { facts, spec } = buildSpecWithFacts(m.solutionCode, { language: 'python' });
     const track = simulateFlight(spec);

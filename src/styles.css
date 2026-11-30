@@ -911,7 +911,8 @@ body[data-cutscene='active'] .result {
   .model-film .cs-oath-wrap { margin-left: clamp(16px, 4vw, 70px); }
 }
 @media (max-aspect-ratio: 3/4) {
-  .model-film .cs-video { object-fit: contain; background: #ab90ac; }
+  .model-film .cs-video { object-fit: contain; background: #645075; transition: opacity .5s ease, background-color 1.2s ease; }
+  .model-film.clear-sky .cs-video { background-color: #48aff7; }
 }
 
 .cs-subtitles {
@@ -1632,7 +1633,12 @@ body[data-theme='monument'] .ac-realm-pill span { color: var(--realm-a, var(--ac
   .wordmark span, .ide-head-mid .subtitle { display: none; }
   .map-grid { grid-template-columns: repeat(2, 1fr); }
 }
-.compact-workspace { display: none; }
+.compact-workspace, .compact-question { display: none; }
+@media (max-width: 960px) and (max-height: 640px) {
+  .ide-body[data-pane="editor"] .ide-main { overflow-y: auto; }
+  .ide-main :is(.editor, .inline-blanks) { flex: 1 0 10rem; min-height: 10rem; }
+  .ide-main :is(.python-console, .compact-question) { max-height: none; }
+}
 .school-sample { display: grid; gap: 5px; font-size: 12px; margin-block: 7px; }
 .school-sample button { justify-self: start; }
 .quiz-hints, .console-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
@@ -1705,6 +1711,16 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
     padding: 0 9px; background: var(--studio-panel); border-bottom: 1px solid var(--line);
   }
   .compact-views { display: flex; gap: 5px; padding: 5px 0; }
+  .compact-question {
+    display: block; flex: none; max-height: 25%; margin: 0; padding: 6px 12px;
+    overflow: auto; background: var(--studio-panel); border-bottom: 1px solid var(--line);
+    font-size: 13px; line-height: 1.5;
+  }
+  .compact-question summary { cursor: pointer; font-weight: 650; }
+  .compact-question p { margin: 4px 0 2px; }
+  .quiz-hints .ac-mini, .ac-hint .ac-mini, .school-sample .ac-mini, .console-actions button {
+    min-height: 36px; height: auto; padding: 5px 10px; font-size: 12px;
+  }
   #compact-preview { width: clamp(90px, 32vw, 170px); height: clamp(48px, 8dvh, 82px); }
   #compact-preview:empty { display: none; }
   #compact-preview .stage-shell { position: relative; inset: auto; width: 100%; height: 100%; }

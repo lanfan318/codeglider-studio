@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { readFileSync } from 'node:fs';
 
 /**
  * Three build targets from one codebase (all with a relative base, so they work on GitHub Pages, Vercel and file://):
@@ -19,6 +20,9 @@ export default defineConfig(({ mode }) => {
     define: {
       __BUILD_TARGET__: JSON.stringify(demoBuild ? 'demo' : classroomBuild ? 'classroom' : single ? 'single' : 'web'),
       __CLASSROOM_DEFAULT__: JSON.stringify(classroomDefault),
+      __OPENING_FILM__: JSON.stringify(single
+        ? 'data:video/mp4;base64,' + readFileSync(new URL('./public/cutscene.mp4', import.meta.url)).toString('base64')
+        : './cutscene.mp4'),
     },
     plugins: single ? [viteSingleFile({ removeViteModuleLoader: true })] : [],
     build: {

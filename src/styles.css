@@ -896,6 +896,24 @@ body[data-cutscene='active'] .result {
 }
 .cs-skip-btn:hover { border-color: #ffd86b; color: #ffd86b; }
 
+.model-film .cs-mode-tag, .model-film .cs-skip-btn, .model-film-caption {
+  background: rgba(45, 34, 60, .8);
+  color: #fffaf4;
+  border-radius: 20px;
+}
+.model-film .cs-mode-tag { padding: 6px 12px; }
+.model-film-caption {
+  display: inline-block; margin: 0; padding: 8px 18px;
+  font-size: clamp(14px, 1.5vw, 20px); line-height: 1.5;
+}
+.model-film .cs-oath-wrap { width: min(355px, calc(100vw - 24px)); }
+@media (min-width: 960px) {
+  .model-film .cs-oath-wrap { margin-left: clamp(16px, 4vw, 70px); }
+}
+@media (max-aspect-ratio: 3/4) {
+  .model-film .cs-video { object-fit: contain; background: #ab90ac; }
+}
+
 .cs-subtitles {
   position: relative; z-index: 4;
   margin: auto auto 3.6vh; width: min(760px, calc(100vw - 40px));

@@ -13,8 +13,8 @@ const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</co
 const IDB_NAME = 'cg.cutsceneMedia.v1';
 const IDB_STORE = 'videos';
 const IDB_KEY = 'sabotage';
-/** Bundled Google Flow (Omni 1.2 Flash) 10s IMAX VFX cutscenes (ship in public/ & beside classroom HTML; auto-fall back to 3D if absent). */
-const BUILTIN_FAIL_VIDEO_SRC = './cutscene.mp4';
+/** The opening was rendered with the Monument stage and the playable glider meshes. */
+const BUILTIN_FAIL_VIDEO_SRC = __OPENING_FILM__;
 const BUILTIN_WIN_VIDEO_SRC = './ascension.mp4';
 
 export type CutsceneMode = 'tribulation_fail' | 'ascension_win';
@@ -245,6 +245,7 @@ export class SabotageCutscene {
         if (this.mode === 'ascension_win') this.builtinWinFailed = true;
         else this.builtinFailFailed = true;
         this.activeVideoKind = 'none';
+        this.root.classList.remove('model-film');
         this.videoEl.pause();
         this.videoEl.hidden = true;
         this.videoEl.classList.remove('fading');
@@ -331,6 +332,7 @@ export class SabotageCutscene {
     const builtinSrc = isAscend ? BUILTIN_WIN_VIDEO_SRC : BUILTIN_FAIL_VIDEO_SRC;
     const videoSrc = wantCustom ? this.customVideoUrl : wantBuiltin ? builtinSrc : null;
     this.activeVideoKind = wantCustom ? 'custom' : wantBuiltin ? 'builtin' : 'none';
+    this.root.classList.toggle('model-film', wantBuiltin && !isAscend);
 
     if (videoSrc) {
       this.videoEl.classList.remove('fading');
@@ -468,6 +470,7 @@ export class SabotageCutscene {
     if (this.mode === 'ascension_win') {
       return { tStrike: SabotageCutscene.V_WIN_STRIKE, tMorph: SabotageCutscene.V_WIN_MORPH };
     }
+    if (this.activeVideoKind === 'builtin') return { tStrike: 3.45, tMorph: 5.85 };
     return { tStrike: SabotageCutscene.V_FAIL_STRIKE, tMorph: SabotageCutscene.V_FAIL_MORPH };
   }
 
@@ -519,7 +522,7 @@ export class SabotageCutscene {
       this.activeVideoKind === 'custom'
         ? `<span class="cs-mode-tag custom">🎞 ${esc(t('cutscene.customActive'))}</span>`
         : this.activeVideoKind === 'builtin'
-          ? `<span class="cs-mode-tag custom">${isAscend ? `🌌 ${esc(t('cutscene.ascensionActive'))}` : `⚡ ${esc(t('cutscene.flowActive'))}`}</span>`
+          ? `<span class="cs-mode-tag custom">${isAscend ? `🌌 ${esc(t('cutscene.ascensionActive'))}` : esc(t('cutscene.filmTitle'))}</span>`
           : `<span class="cs-mode-tag">${isAscend ? `🌌 ${esc(t('cutscene.ascend.kicker', { name }))}` : `⚡ ${esc(t('cutscene.kicker', { name }))}`}</span>`;
     const muteBtn =
       this.isVideoMode && !this.firedOath
@@ -549,6 +552,10 @@ export class SabotageCutscene {
     this.lastBeat = beat;
     const name = this.displayName();
     const isAscend = this.mode === 'ascension_win';
+    if (!isAscend && this.activeVideoKind === 'builtin') {
+      this.subBox.innerHTML = `<p class="model-film-caption">${esc(t(`cutscene.filmBeat${beat}`))}</p>`;
+      return;
+    }
     const prefix = isAscend ? 'cutscene.ascend.' : 'cutscene.';
     const chapKey = `${prefix}beat${beat}.tag`;
     const lineKey = defaults.mode === 'classroom' && !isAscend && beat === 2
@@ -574,7 +581,7 @@ export class SabotageCutscene {
         : this.activeVideoKind === 'builtin'
           ? `<button type="button" class="cs-link-btn" data-cact="use-3d" title="${esc(t('cutscene.useBuiltin3d'))}">✨ 3D</button>`
           : !builtinFailed
-            ? `<button type="button" class="cs-link-btn" data-cact="use-flow" title="${esc(t('cutscene.useFlowVideo'))}">🎬 Flow</button>`
+            ? `<button type="button" class="cs-link-btn" data-cact="use-flow" title="${esc(t('cutscene.useFlowVideo'))}">🎬 MP4</button>`
             : '';
     if (isAscend) {
       this.oathCard.innerHTML = `
@@ -596,11 +603,12 @@ export class SabotageCutscene {
         </div>`;
     } else {
       const savedInputVal = this.pilotName.trim();
+      const modelFilm = this.activeVideoKind === 'builtin';
       this.oathCard.innerHTML = `
         <div class="cs-oath-card opening-card">
-          <div class="cs-oath-kicker subtle">${esc(t('cutscene.oath.kicker'))}</div>
-          <h2>${esc(t('cutscene.oath.title', { name }))}</h2>
-          <p class="cs-story-lead">${fmtTip(t('cutscene.oath.body', { name }))}</p>
+          ${modelFilm ? '' : `<div class="cs-oath-kicker subtle">${esc(t('cutscene.oath.kicker'))}</div>`}
+          <h2>${esc(t(modelFilm ? 'cutscene.filmReady' : 'cutscene.oath.title', { name }))}</h2>
+          ${modelFilm ? '' : `<p class="cs-story-lead">${fmtTip(t('cutscene.oath.body', { name }))}</p>`}
           <div class="cs-name-inline">
             <label for="cutscene-pilot-input">✎ ${esc(t('cutscene.oath.nameLabel'))}</label>
             <input id="cutscene-pilot-input" class="sn-input cs-inline-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="${esc(t('story.pact.placeholder'))}" value="${esc(savedInputVal)}" />
@@ -629,6 +637,7 @@ export class SabotageCutscene {
     const w = window.innerWidth;
     const h = window.innerHeight;
     g.clearRect(0, 0, w, h);
+    if (this.activeVideoKind === 'builtin' && this.mode === 'tribulation_fail') return;
 
     const hasCustomVideo = this.isVideoMode;
     const barTarget = Math.round(h * 0.09);

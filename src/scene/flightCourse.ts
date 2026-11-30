@@ -1,7 +1,6 @@
 // Wind-tunnel flight course, built into the same viewport as the workbench: 5 dimension ring gates (brass
 // tuning forks in atelier, emerald/gold portal arches in monument), a 5-line musical staff sky, distance
-// markers, a tapering ribbon trail, and the same-clock ghost (translucent crimson plane + dashed path +
-// wreck marker). Master plan 4.3 / 4.4. Reads FlightTrack only; never runs physics itself.
+// markers and a tapering ribbon trail for the current flight.
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -16,13 +15,10 @@ import {
   Euler,
   Group,
   IcosahedronGeometry,
-  Line,
-  LineDashedMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
-  NormalBlending,
   OctahedronGeometry,
   PlaneGeometry,
   Points,
@@ -37,11 +33,9 @@ import {
   type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildGlider } from './geometry/index';
 import { brassMaterial } from './materials/paperMaterial';
 import { getStageRealm, type StageRealmId } from './stageRealms';
 import { COURSE_FLOOR_Y, GATE_RADIUS, METERS_PER_L, RAIL_END_Z, sampleAt, type FlightGate, type FlightSample, type FlightTrack } from '../sim/index';
-import type { ModuleSet } from '../spec/types';
 import type { ThemeId } from './themes';
 import { BLOOM_LAYER, type ArcPool } from './vfx';
 
@@ -206,56 +200,8 @@ const TRAIL_FRAG = /* glsl */ `
   varying float vT;
   void main() { gl_FragColor = vec4(mix(uColor, uHead, vT * vT), vT * vT * 0.55); }`;
 
-const GHOST_VERT = /* glsl */ `
-  varying vec3 vN; varying vec3 vV;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vN = normalize(normalMatrix * normal);
-    vV = normalize(-mv.xyz);
-    gl_Position = projectionMatrix * mv;
-  }`;
-const GHOST_FRAG = /* glsl */ `
-  uniform vec3 uColor; uniform float uOpacity;
-  varying vec3 vN; varying vec3 vV;
-  void main() {
-    float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
-    gl_FragColor = vec4(uColor * (0.55 + 1.3 * f), uOpacity * (0.32 + 0.68 * f));
-  }`;
-
-/** Translucent crimson snapshot of a glider (geometry rebuilt from its appearance; pure, no assembler state). */
-export function ghostGlider(appearance: ModuleSet, color: string): Group {
-  const geo = buildGlider(appearance);
-  const parts: BufferGeometry[] = [];
-  for (const mod of Object.values(geo.modules)) {
-    for (const p of mod.parts) {
-      const g = new BufferGeometry();
-      g.setAttribute('position', new BufferAttribute(p.positions, 3));
-      g.setAttribute('normal', new BufferAttribute(p.normals, 3));
-      g.setIndex(new BufferAttribute(p.indices, 1));
-      parts.push(g);
-    }
-  }
-  const merged = mergeGeometries(parts) ?? new BufferGeometry();
-  const mat = new ShaderMaterial({
-    vertexShader: GHOST_VERT,
-    fragmentShader: GHOST_FRAG,
-    uniforms: { uColor: { value: new Color(color) }, uOpacity: { value: 0.42 } },
-    transparent: true,
-    depthWrite: false,
-    side: DoubleSide,
-    blending: NormalBlending,
-  });
-  const g = new Group();
-  const mesh = new Mesh(merged, mat);
-  mesh.renderOrder = 6;
-  g.add(mesh);
-  g.name = 'ghost';
-  return g;
-}
-
 export interface GhostInfo {
   track: FlightTrack;
-  appearance: ModuleSet;
   grade: string;
 }
 
@@ -280,12 +226,6 @@ export class FlightCourse {
   private readonly trail: Mesh;
   private readonly trailPos: Float32Array;
   private readonly trailMat: ShaderMaterial;
-  private readonly ghostRoot = new Group();
-  private ghostPlane: Group | null = null;
-  private ghostLine: Line | null = null;
-  private readonly wreck: Group;
-  private readonly wreckRing: Mesh;
-  private readonly wreckLabel: Sprite;
   private track: FlightTrack | null = null;
   private ghost: GhostInfo | null = null;
   private theme: ThemeId = 'atelier';
@@ -423,17 +363,6 @@ export class FlightCourse {
     this.trail.visible = false;
     this.group.add(this.trail);
 
-    // Ghost wreck marker + label.
-    this.wreck = new Group();
-    this.wreckRing = glow(new Mesh(new TorusGeometry(0.34, 0.012, 6, 64), new MeshBasicMaterial({ color: '#ff3b5c', transparent: true, toneMapped: false, depthWrite: false })));
-    this.wreckRing.rotation.x = -Math.PI / 2;
-    this.wreckLabel = new Sprite(new SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
-    this.wreckLabel.scale.set(0.9, 0.225, 1);
-    this.wreckLabel.position.y = 0.42;
-    this.wreck.add(this.wreckRing, this.wreckLabel);
-    this.wreck.visible = false;
-    this.ghostRoot.add(this.wreck);
-    this.group.add(this.ghostRoot);
     this.setTheme('atelier');
   }
 
@@ -858,7 +787,6 @@ export class FlightCourse {
       }
     }
     this.layoutGates();
-    if (this.ghost) this.setGhost(this.ghost);
   }
 
   private layoutGates(): void {
@@ -903,48 +831,7 @@ export class FlightCourse {
 
   setGhost(ghost: GhostInfo | null): void {
     this.ghost = ghost;
-    if (this.ghostPlane) {
-      this.ghostRoot.remove(this.ghostPlane);
-      this.ghostPlane.traverse((o) => {
-        if (o instanceof Mesh) {
-          o.geometry.dispose();
-          (o.material as ShaderMaterial).dispose();
-        }
-      });
-      this.ghostPlane = null;
-    }
-    if (this.ghostLine) {
-      this.ghostRoot.remove(this.ghostLine);
-      this.ghostLine.geometry.dispose();
-      this.ghostLine = null;
-    }
-    this.wreck.visible = false;
     for (const g of this.gates) g.badgeKey = '';
-    if (!ghost) return;
-    const color = this.theme === 'monument' ? '#e0405a' : '#ff3b5c';
-    this.ghostPlane = ghostGlider(ghost.appearance, color);
-    this.ghostRoot.add(this.ghostPlane);
-    const pts = ghost.track.samples.map((s) => new Vector3(s.x, s.y, s.z));
-    const lg = new BufferGeometry().setFromPoints(pts);
-    this.ghostLine = new Line(lg, new LineDashedMaterial({ color, dashSize: 0.09, gapSize: 0.06, transparent: true, opacity: 0.85, toneMapped: false }));
-    this.ghostLine.computeLineDistances();
-    this.ghostLine.frustumCulled = false;
-    this.ghostRoot.add(this.ghostLine);
-    const end = ghost.track.samples[ghost.track.samples.length - 1]!;
-    this.wreck.position.set(end.x, COURSE_FLOOR_Y + 0.004, end.z);
-    (this.wreckRing.material as MeshBasicMaterial).color.set(color);
-    this.wreckLabel.material.map?.dispose();
-    this.wreckLabel.material.map = labelTexture(
-      [{ text: `${ghost.track.crashed ? '✗ BEFORE · CRASH' : 'BEFORE · LANDED'} ${ghost.track.distanceM.toFixed(0)} m`, color: '#fff', size: 40 }],
-      512,
-      80,
-      'rgba(200,16,46,0.8)',
-    );
-    this.wreckLabel.material.needsUpdate = true;
-  }
-
-  get hasGhost(): boolean {
-    return !!this.ghost;
   }
 
   /**
@@ -1077,25 +964,6 @@ export class FlightCourse {
       }
       this.trail.geometry.attributes.position!.needsUpdate = true;
     } else this.trail.visible = false;
-
-    // Ghost on the same clock.
-    const ghost = this.ghost;
-    if (ghost && this.ghostPlane && this.ghostLine) {
-      const show = flightT >= 0;
-      this.ghostRoot.visible = show;
-      if (show) {
-        const gs = sampleAt(ghost.track, flightT);
-        poseObject(this.ghostPlane, gs);
-        const n = Math.max(2, Math.min(ghost.track.samples.length, Math.floor(flightT / ghost.track.dt) + 1));
-        this.ghostLine.geometry.setDrawRange(0, n);
-        const ended = flightT >= ghost.track.touchdownTime;
-        this.wreck.visible = ended;
-        if (ended) {
-          const k = flightT - ghost.track.touchdownTime;
-          this.wreckRing.scale.setScalar(1 + 0.12 * Math.sin(t * 4) + (reducedMotion ? 0 : Math.max(0, 1 - k * 2) * 0.8));
-        }
-      }
-    }
   }
 
   private setGateOpacity(g: GateView, a: number): void {

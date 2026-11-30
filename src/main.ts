@@ -840,7 +840,7 @@ function loadMission(step: number, resetToStarter = false): void {
   rebuild(code, false);
   state.code = inspector.code;
   const starterSpec = buildSpec(m.starterCode, { language: m.language });
-  setGhost({ track: simulateFlight(starterSpec), appearance: starterSpec.base, grade: starterSpec.grade });
+  setGhost({ track: simulateFlight(starterSpec), grade: starterSpec.grade });
   flight.autoGhost = true;
   syncStageRealm();
   if (pendingSkinUpgradeCeremony) {
@@ -1057,7 +1057,7 @@ function captureGhost(): void {
   syncCode();
   const spec = state.spec;
   if (!spec) return;
-  setGhost({ track: simulateFlight(spec), appearance: spec.appearance, grade: spec.grade });
+  setGhost({ track: simulateFlight(spec), grade: spec.grade });
   flight.autoGhost = true;
   showToast(t('ui.toast.ghostSaved', { grade: spec.grade, dist: flight.ghost!.track.distanceM.toFixed(0) }), 2600);
 }
@@ -1076,7 +1076,7 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
   hoverModule(null, '3d');
   flight.track = track;
   flight.grade = spec.grade;
-  flight.pending = trialSkin ? null : { track, appearance: spec.appearance, grade: spec.grade, sourceHash: spec.sourceHash };
+  flight.pending = trialSkin ? null : { track, grade: spec.grade, sourceHash: spec.sourceHash };
   flight.mode = 'charging';
   if (!stage || !assembler || !course) {
     land();
@@ -1595,7 +1595,7 @@ if (ghostParam) {
   const gp = getPreset(resolvePresetId(ghostParam) ?? '');
   if (gp) {
     const gs = buildSpec(gp.code, { language: gp.language });
-    setGhost({ track: simulateFlight(gs), appearance: gs.appearance, grade: gs.grade });
+    setGhost({ track: simulateFlight(gs), grade: gs.grade });
   }
 }
 if (autoLaunch) launch();

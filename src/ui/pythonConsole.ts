@@ -56,7 +56,7 @@ export class PythonConsole {
     if (request !== this.request) return;
     this.runButton.disabled = false;
     if (code !== this.code() || !result) { this.clearOutput(); return; }
-    this.output.textContent = result.error ? [result.actual, result.error].filter(Boolean).join('\n') :
+    this.output.textContent = result.error ? [result.actual, result.syntaxHint, result.error].filter(Boolean).join('\n') :
       result.actual || t('school.emptyOutput');
   }
 }

@@ -8,6 +8,7 @@ import { t } from '../i18n/index';
 import { MAX_MISSION_ASSISTS, type MissionDef, type MissionEvaluation } from '../missions/index';
 import { MISSIONS } from '../app/campaign';
 import { PythonConsole } from './pythonConsole';
+import { InlineBlanks } from './inlineBlanks';
 import { manualFixLine, nextLineRepair } from '../missions/classroom';
 import {
   activeSkinOf,
@@ -52,7 +53,7 @@ const PAD_TOP = 12;
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
-export type CodeViewMode = 'pseudo' | 'code';
+export type CodeViewMode = 'pseudo' | 'code' | 'fill';
 
 interface GroupedIssue {
   ruleId: string;
@@ -170,6 +171,7 @@ export class Inspector {
   private readonly academyBar: HTMLElement;
   private readonly quizStatus: HTMLElement;
   private readonly pythonConsole: PythonConsole;
+  private readonly blanks: InlineBlanks;
   private openQuizHint: number | null = null;
   private readonly skinStripBar: HTMLElement;
   private readonly sidebar: HTMLElement;
@@ -247,6 +249,10 @@ export class Inspector {
     this.gutterInner.className = 'gutter-inner';
     this.gutter.appendChild(this.gutterInner);
     this.textarea = q<HTMLTextAreaElement>('#code');
+    this.blanks = new InlineBlanks(q('#inline-blanks'), code => {
+      this.textarea.value = code;
+      this.textarea.dispatchEvent(new Event('input'));
+    });
     this.pre = q('#code-hl');
     this.fixTray = q('#fix-tray');
     this.fixTray.hidden = true;
@@ -278,7 +284,7 @@ export class Inspector {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cview]');
       if (!b) return;
       const next = b.dataset.cview as CodeViewMode;
-      if (next === 'pseudo' || next === 'code') this.setCodeView(next);
+      if (next === 'pseudo' || next === 'code' || next === 'fill') this.setCodeView(next);
     });
 
     this.tutorialBar.addEventListener('click', (e) => {
@@ -299,14 +305,6 @@ export class Inspector {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!b || b.disabled) return;
       if (b.dataset.mstep) this.ev.onSelectMission?.(Number(b.dataset.mstep));
-      else if (b.dataset.blank) {
-        this.setCodeView('code');
-        const token = b.dataset.blank;
-        const pos = this.textarea.value.indexOf(token);
-        if (pos < 0) return;
-        this.jumpTo(this.textarea.value.slice(0, pos).split('\n').length);
-        this.textarea.setSelectionRange(pos, pos + token.length);
-      }
       else if (b.dataset.fixLine) this.jumpTo(Number(b.dataset.fixLine));
       else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
       else if (b.dataset.quizHint !== undefined) {
@@ -380,7 +378,7 @@ export class Inspector {
   }
 
   get activeCodeView(): CodeViewMode {
-    return this.isPseudoActive ? 'pseudo' : 'code';
+    return this.language === 'python' ? this.codeView : 'code';
   }
 
   get currentTutorialStep(): 0 | 1 | 2 | 3 {
@@ -430,6 +428,12 @@ export class Inspector {
   }
 
   private renderEditorBar(): void {
+    const mission = this.activeMission;
+    const canFill = mission?.quizKind === 'fill' && this.blanks.sync(mission.starterCode, this.canonicalCode, mission.step);
+    if (this.codeView === 'fill' && !canFill) this.codeView = 'code';
+    const inline = this.codeView === 'fill';
+    this.blanks.root.hidden = !inline;
+    this.textarea.closest<HTMLElement>('.editor')!.hidden = inline;
     if (this.language !== 'python') {
       this.editorBar.innerHTML = `<span class="eb-note">📘 ${esc(t(`language.${this.language}`))}</span>`;
       return;
@@ -437,10 +441,11 @@ export class Inspector {
     const ps = this.isPseudoActive;
     this.editorBar.innerHTML = `
       <div class="cv-toggle" role="tablist" aria-label="${esc(t('editor.viewLabel'))}">
+        ${canFill ? `<button type="button" role="tab" aria-selected="${inline}" class="cv-btn${inline ? ' on' : ''}" data-cview="fill">${esc(t('school.inlineView'))}</button>` : ''}
         <button type="button" role="tab" aria-selected="${ps}" class="cv-btn${ps ? ' on' : ''}" data-cview="pseudo">📝 ${esc(t('editor.view.pseudo'))}</button>
-        <button type="button" role="tab" aria-selected="${!ps}" class="cv-btn${!ps ? ' on' : ''}" data-cview="code">🐍 ${esc(t('editor.view.python'))}</button>
+        <button type="button" role="tab" aria-selected="${!ps && !inline}" class="cv-btn${ps || inline ? '' : ' on'}" data-cview="code">🐍 ${esc(t('editor.view.python'))}</button>
       </div>
-      <span class="eb-note">${esc(t(ps ? 'editor.note.pseudo' : 'editor.note.python'))}</span>`;
+      <span class="eb-note">${esc(t(inline ? 'school.inlineTip' : ps ? 'editor.note.pseudo' : 'editor.note.python'))}</span>`;
   }
 
   private bindSidebarResize(): void {
@@ -559,15 +564,21 @@ export class Inspector {
 
   setRouteState(route: 'lab' | 'academy', mission: MissionDef | null, evalRes: MissionEvaluation | null, progress: ProgressState): void {
     if (!this.progress || route !== this.route || mission?.id !== this.activeMission?.id) {
-      this.setCompactPane(mission ? 'tools' : 'editor');
+      this.setCompactPane(mission && mission.quizKind !== 'fill' ? 'tools' : 'editor');
     }
     if (mission?.id !== this.activeMission?.id) {
       this.hintOpen = false;
       this.openQuizHint = null;
+      if (mission?.quizKind === 'fill') {
+        this.codeView = 'fill';
+        this.textarea.value = this.canonicalCode;
+        this.paint();
+      }
     }
     this.pythonConsole.setMission(mission);
     this.route = route;
     this.activeMission = mission;
+    this.renderEditorBar();
     this.activeMissionEval = evalRes;
     this.progress = progress;
     this.quizStatus.hidden = !mission?.quizKind;
@@ -643,10 +654,6 @@ export class Inspector {
       : undefined;
     const realm = STAGE_REALMS[m.step];
     const fixLine = left === 0 ? manualFixLine(m, this.canonicalCode) ?? remaining?.line : undefined;
-    const blanks = m.quizKind === 'fill' ? [1, 2, 3].map(n => {
-      const token = `___${n}___`;
-      return `<button type="button" class="ac-mini" data-blank="${token}"${this.canonicalCode.includes(token) ? '' : ' disabled'}>${esc(t('school.blank', { n }))}</button>`;
-    }).join(' ') : '';
     const slot = this.openQuizHint;
     const usedSlots = this.ev.usedQuizHints?.(m.id) ?? [];
     const hintButtons = m.lineRepairs?.map((_, i) =>
@@ -671,7 +678,6 @@ export class Inspector {
         </div>
         <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
         ${m.step === 1 && m.quizKind ? `<p class="ac-story">${esc(t('school.rules'))}</p>` : ''}
-        ${blanks ? `<div class="school-blanks">${blanks}</div>` : ''}
         ${m.publicSample ? `<div class="school-sample"><b>${esc(t('school.sample'))}</b><span>${esc(t('school.input'))} <code>${esc(m.publicSample.input)}</code></span><span>${esc(t('school.expected'))} <code>${esc(m.publicSample.expected)}</code></span><button type="button" class="ac-mini" data-act="practice">${esc(t('school.openPractice'))}</button></div>` : `<ul class="ac-checks">${checksHtml}</ul>`}
         ${hintButtons ? `<div class="quiz-hints">${hintButtons} <span class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</span></div>
           ${slot !== null ? `<div class="ac-hint"><p>${esc(t('school.m' + m.step + '.hint' + (slot + 1)))}</p>

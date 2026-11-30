@@ -242,6 +242,7 @@ export class Hud {
         if (replayBtn) replayBtn.classList.toggle('on', !canNext);
         if (ev.outputs) {
           const outputPass = ev.outputs.every(o => o.passed);
+          const syntaxHint = ev.outputs.find(output => output.syntaxHint)?.syntaxHint;
           const verdict = ev.stars === 3 ? 'school.cleared' : outputPass ? 'school.optimizeAgain' : 'school.tryAgain';
           const rows = ev.outputs.map((o, i) => `<tr><th scope="row">${esc(t('school.hiddenCase', { n: i + 1 }))}</th>
             <td>${esc(t(o.error ? 'school.caseError' : o.passed ? 'school.casePassed' : 'school.caseWrong'))}</td></tr>`).join('');
@@ -249,7 +250,7 @@ export class Hud {
             <b>${r.crashed ? esc(t('ui.result.crash')) + ' · ' : ''}${esc(t(verdict))}</b>
             ${m.quizScore ? `<p class="quiz-score">${esc(t('school.score', m.quizScore))}</p>` : ''}
             ${ev.checks.map(c => `<p class="quiz-check">${c.passed ? '✓' : '✗'} ${esc(t(c.labelKey))}</p>`).join('')}
-            ${ev.stars === 0 ? `<p>${fmtTip(t(m.hintKey))}</p>` : ''}
+            ${ev.stars === 0 ? `<p>${fmtTip(syntaxHint ?? t(m.hintKey))}</p>` : ''}
             <table class="school-results"><tbody>${rows}</tbody></table></div>`;
         } else if (!ev.contractPassed) {
           missionEl.innerHTML = `<div class="ms-verdict fail">

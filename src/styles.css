@@ -1117,6 +1117,11 @@ body[data-theme='monument'] .cv-btn.on { color: #ffffff; }
 .pl-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 24%, transparent); }
 
 .editor { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.inline-blanks { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 12px 10px 20px 0; font: 14px/2.5 var(--mono); color: var(--ink); }
+.inline-code-line { white-space: pre; min-width: max-content; }
+.inline-line-number { display: inline-block; width: 3ch; margin-right: 1.5ch; text-align: right; user-select: none; color: var(--ink-dim); }
+.inline-code-line input { min-width: 8ch; max-width: 32ch; font: inherit; line-height: 1.6; padding: 2px 6px; border-radius: 5px; border: 1.5px solid var(--accent); color: var(--ink); background: var(--studio-panel); vertical-align: baseline; }
+.inline-code-line input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .code-gutter {
   flex: none; width: 48px; overflow: hidden; user-select: none; border-right: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.16);

@@ -32,6 +32,7 @@ export interface ExampleOutput extends Example {
   actual: string;
   passed: boolean;
   error?: string;
+  syntaxHint?: string;
   optimizationMet?: boolean;
 }
 

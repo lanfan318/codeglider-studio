@@ -137,6 +137,7 @@ export class Hud {
       return;
     }
     this.lastResult = r;
+    box.classList.toggle('quiz-result', !!r.mission?.quizScore);
     const isPrologue = !!r.prologue;
     const isTrial = !!r.trialSkinNameKey && !isPrologue;
     const heading = box.querySelector<HTMLElement>('[data-k="r-heading"]')!;

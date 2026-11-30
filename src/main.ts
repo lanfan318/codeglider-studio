@@ -13,7 +13,7 @@ import { FlightSynth } from './audio/flightSynth';
 import { buildFoldSvg } from './export/foldSvg';
 import { getLang, onLangChange, setLang, t, translate, type Lang } from './i18n/index';
 import type { ImportedFile } from './import/github';
-import { getMission, MAX_MISSION_ASSISTS, type ExampleOutput, type MissionDef } from './missions/index';
+import { getMission, MAX_MISSION_ASSISTS, type ExampleOutput, type MissionDef, type MissionEvaluation } from './missions/index';
 import { getPreset, PRESETS } from './presets/index';
 import {
   activeSkinOf,
@@ -110,6 +110,7 @@ function loadProgress(): ProgressState {
 let progress: ProgressState = loadProgress();
 let missionDrafts: Record<string, string> = {};
 const firstQuizScores = new Map<string, number>();
+const quizSubmissions = new Map<string, { code: string; result: MissionEvaluation }>();
 let activeMission: MissionDef | null = null;
 let booted = false;
 
@@ -328,8 +329,7 @@ function setPilotName(rawName: string, toastFeedback = false): void {
   progress.pilotName = clean;
   syncHangarPill();
   if (state.spec && state.facts) {
-    const mEval = state.route === 'academy' && activeMission ? activeMission.evaluate(state.code, state.facts, state.spec, null) : null;
-    inspector.setRouteState(state.route, activeMission, mEval, progress);
+    inspector.setRouteState(state.route, activeMission, editorEvaluation(), progress);
   }
   inspector.relabel();
   syncAllScreens();
@@ -567,6 +567,7 @@ function resetProgress(): void {
   progress = emptyProgress();
   missionDrafts = {};
   firstQuizScores.clear();
+  quizSubmissions.clear();
   flight.last = null;
   flight.pending = null;
   pendingSkinUpgradeCeremony = false;
@@ -750,6 +751,13 @@ function applyMissionAssist(): void {
   showToast(t('mission.ui.assistApplied', { step: stepIdx + 1, total: MAX_MISSION_ASSISTS, left }), 2800);
 }
 
+function editorEvaluation(): MissionEvaluation | null {
+  if (!activeMission || !state.spec || !state.facts) return null;
+  const submission = quizSubmissions.get(activeMission.id);
+  if (submission?.code === state.code) return submission.result;
+  return activeMission.evaluate(state.code, state.facts, state.spec, null);
+}
+
 function rebuild(code: string, fromUserEdit = false, forceCeremony = false): void {
   const prevHash = state.spec?.sourceHash;
   const prevTotal = state.spec?.total ?? 0;
@@ -761,8 +769,7 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
   state.code = code;
   state.title = titleFor();
   labelCache = new Map();
-  const missionEval = state.route === 'academy' && activeMission ? activeMission.evaluate(code, facts, spec, null) : null;
-  inspector.setRouteState(state.route, activeMission, missionEval, progress);
+  inspector.setRouteState(state.route, activeMission, editorEvaluation(), progress);
   inspector.setSpec(spec, state.title);
   if (fromUserEdit && activeMission?.examples && inspector.currentTutorialStep > 0) {
     inspector.setTutorialStep(3);
@@ -839,6 +846,7 @@ function loadMission(step: number, resetToStarter = false): void {
   syncRouteTabs();
   if (resetToStarter) {
     delete missionDrafts[m.id];
+    quizSubmissions.delete(m.id);
     delete progress.missionAssistsUsed[m.id];
   }
   const code = resetToStarter ? m.starterCode : (missionDrafts[m.id] ?? m.starterCode);
@@ -1248,6 +1256,9 @@ function land(): void {
           exampleRun?.mission === activeMission && exampleRun.code === state.code ? exampleRun.outputs : undefined)
       : null;
   let awakenedSkinId: ArtifactSkinId | null = null;
+  if (activeMission?.quizKind && missionEval?.outputs) {
+    quizSubmissions.set(activeMission.id, { code: state.code, result: missionEval });
+  }
   if (state.spec) {
     const prevSkin = highestUnlockedSkin(progress);
     const prevEquipped = activeSkinOf(progress);

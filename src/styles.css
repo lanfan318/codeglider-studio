@@ -1611,6 +1611,12 @@ body[data-theme='monument'] .ac-realm-pill span { color: var(--realm-a, var(--ac
 }
 .compact-workspace { display: none; }
 .school-sample { display: grid; gap: 5px; font-size: 12px; margin-block: 7px; }
+body[data-mode='classroom'][data-route='academy'] :is(#seal, #dim-strip, #ide-sidebar .ide-sec-head, #chips, #grade-note, #fix-tray, #widget-diff) { display: none; }
+body[data-mode='classroom'][data-route='academy'] .ac-brief-head { flex-wrap: wrap; }
+body[data-mode='classroom'][data-route='academy'] .ac-brief-head b { white-space: normal; }
+.quiz-result :is(.result-grade, .result-stats) { display: none; }
+.quiz-status { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 14px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.quiz-status[data-status='passed'] { color: var(--accent); }
 .school-sample span { display: flex; align-items: baseline; gap: 8px; }
 .school-sample code, .school-results code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .school-results { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }

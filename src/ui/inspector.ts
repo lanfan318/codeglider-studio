@@ -166,6 +166,7 @@ export class Inspector {
   private readonly labBar: HTMLElement;
   private readonly mapBtn: HTMLButtonElement;
   private readonly academyBar: HTMLElement;
+  private readonly quizStatus: HTMLElement;
   private readonly skinStripBar: HTMLElement;
   private readonly sidebar: HTMLElement;
   private readonly sash: HTMLElement;
@@ -219,6 +220,10 @@ export class Inspector {
     this.labBar = q('#lab-bar');
     this.mapBtn = q<HTMLButtonElement>('#studio-map-btn');
     this.academyBar = q('#academy-bar');
+    this.quizStatus = q('#quiz-status');
+    q('#quiz-next').addEventListener('click', () => {
+      if (this.activeMission && this.activeMission.step < MISSIONS.length) this.ev.onSelectMission?.(this.activeMission.step + 1);
+    });
     this.skinStripBar = q('#skin-strip-bar');
     this.sidebar = q('#ide-sidebar');
     this.sash = q('#ide-sash');
@@ -547,6 +552,7 @@ export class Inspector {
     this.activeMission = mission;
     this.activeMissionEval = evalRes;
     this.progress = progress;
+    this.quizStatus.hidden = !mission?.quizKind;
     const startLabel = this.startBtn.querySelector<HTMLElement>('[data-i18n]')!;
     startLabel.dataset.i18n = mission?.quizKind ? 'school.submit' : 'game.start';
     startLabel.textContent = t(startLabel.dataset.i18n);
@@ -589,6 +595,7 @@ export class Inspector {
     if (this.route !== 'academy' || !this.activeMission || !this.progress) return;
     const m = this.activeMission;
     const ev = this.activeMissionEval;
+    this.renderQuizStatus(m, ev);
     const prog = this.progress;
     const stepsHtml = MISSIONS.map((st) => {
       const stars = prog.missionStars[st.id] ?? 0;
@@ -653,6 +660,24 @@ export class Inspector {
         ${fixLine ? `<button type="button" class="ac-hint" data-fix-line="${fixLine}">${esc(t(`${m.examples ? 'school' : 'mission'}.m${m.step}.manualFix`, { line: fixLine }))}</button>` : ''}
         ${hintHtml}
       </div>`;
+  }
+
+  private renderQuizStatus(m: MissionDef, ev: MissionEvaluation | null): void {
+    if (!m.quizKind) return;
+    const outputs = ev?.outputs;
+    let status = 'pending';
+    let message = t(this.canonicalCode === m.starterCode ? 'school.notSubmitted' : 'school.edited');
+    if (outputs) {
+      const count = outputs.filter(o => o.passed).length;
+      status = ev.contractPassed ? 'passed' : 'retry';
+      if (ev.contractPassed) message = t('school.answerPassed');
+      else if (count === outputs.length) message = t('school.optimizeAgain');
+      else message = t('school.revise', { count, total: outputs.length });
+    }
+    this.quizStatus.dataset.status = status;
+    const label = this.quizStatus.querySelector<HTMLElement>('[role="status"]')!;
+    if (label.textContent !== message) label.textContent = message;
+    this.quizStatus.querySelector<HTMLButtonElement>('button')!.hidden = status !== 'passed' || m.step === MISSIONS.length;
   }
 
   // ------------------------------------------------------------------ rendering
@@ -930,7 +955,8 @@ export class Inspector {
     this.language = spec.language;
     if (langChanged) this.renderEditorBar();
     this.title.textContent = title;
-    this.subtitle.textContent = t('ui.subtitle', { paradigm: t(`paradigm.${spec.paradigm.primary}`), language: t(`language.${spec.language}`), loc: spec.stats.loc.code });
+    this.subtitle.textContent = this.activeMission?.quizKind ? t('school.' + this.activeMission.quizKind) :
+      t('ui.subtitle', { paradigm: t(`paradigm.${spec.paradigm.primary}`), language: t(`language.${spec.language}`), loc: spec.stats.loc.code });
     this.gradeNote.textContent = t(this.activeMission?.examples ? 'school.scoreNote' : 'ui.grade.auto', { score: spec.total.toFixed(1) });
     const g = spec.grade;
     this.seal.textContent = g;

@@ -43,6 +43,15 @@ export class InlineBlanks {
     });
   }
 
+  fillFromSolution(slot: number, solution: string): void {
+    const value = answersFor(this.template, solution)?.[slot];
+    const field = this.fields[slot];
+    if (!field || value === undefined) throw new Error('Solution does not match the inline blank');
+    field.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   sync(template: string, code: string, step: number): boolean {
     const answers = answersFor(template, code);
     if (!answers) return false;

@@ -33,6 +33,13 @@ export class PythonConsole {
 
   focus(): void { this.input.focus(); }
 
+  async runSample(): Promise<void> {
+    this.loadSample();
+    this.root.scrollIntoView({ block: 'nearest' });
+    await this.run();
+    this.output.scrollIntoView({ block: 'nearest' });
+  }
+
   clearOutput(): void {
     this.request++;
     this.output.hidden = true;

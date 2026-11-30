@@ -1677,9 +1677,8 @@ if (ghostParam) {
   }
 }
 if (demoBuild) setupWalkthrough();
-else if (autoLaunch) launch();
+if (autoLaunch) launch();
 else if (!hasExplicitTarget) {
-  // Immediately launch the Google Flow Heavenly Tribulation Opening Film on page open!
   state.prologueStep = 'off';
   startSabotageCutscene();
 }
@@ -1697,6 +1696,11 @@ function setupWalkthrough(): void {
   bar.append(status, button);
   document.body.append(bar);
   const delay = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
+  const finishFilm = async () => {
+    while (!cutscene.isOathReady) await delay(100);
+    await delay(900);
+    cutscene.finish();
+  };
 
   button.addEventListener('click', async () => {
     if (demoRunning) {
@@ -1709,47 +1713,73 @@ function setupWalkthrough(): void {
     let step = 1;
     try {
       for (const overlay of overlays) if (overlay.isOpen) overlay.close();
-      if (cutscene.isOpen) cutscene.close();
-      resetProgress();
-      progress.tutorialDone = true;
-      inspector.setTutorialStep(0);
-      synth.unlock();
       background.forEach(el => { el.inert = true; });
       button.dataset.i18n = 'demo.stop';
       button.textContent = t('demo.stop');
       button.focus();
+      status.textContent = t('demo.opening');
+      synth.unlock();
+      if (!cutscene.isOpening || progress.prologueDone) {
+        if (cutscene.isOpen) cutscene.close();
+        resetProgress();
+        startSabotageCutscene();
+      }
+      cutscene.resumeAutoplayAudio();
+      await finishFilm();
       for (const mission of MISSIONS) {
         step = mission.step;
-        if (step > 1) loadMission(step);
-        for (let charge = 1; charge <= MAX_MISSION_ASSISTS; charge++) {
-          status.textContent = t('demo.assist', { stage: step, charge });
-          applyMissionAssist();
-          await delay(420);
+        if (step > 1) {
+          loadMission(step);
+          setScreen('studio');
         }
-        if (mission.manualLine || mission.manualFixRule) {
+        status.textContent = t('demo.sample', { stage: step });
+        inspector.showPublicSample();
+        await delay(850);
+        if (step === 1) {
+          await inspector.runPublicSample();
+          await delay(1200);
+        }
+        for (let slot = 0; slot < MAX_MISSION_ASSISTS; slot++) {
+          const charge = slot + 1;
+          if (mission.quizKind === 'fill') {
+            status.textContent = t('demo.fill', { stage: step, charge });
+            inspector.fillQuizBlank(slot);
+          } else {
+            status.textContent = t('demo.assist', { stage: step, charge });
+            inspector.showQuizHint(slot);
+            await delay(600);
+            applyMissionAssist(slot);
+          }
+          await delay(550);
+        }
+        if (mission.manualLine) {
           status.textContent = t('demo.fix', { stage: step });
-          const line = manualFixLine(mission, state.code) ?? state.spec?.findings.find(f => f.ruleId === mission.manualFixRule)?.line;
-          if (line) inspector.jumpTo(line);
-          await delay(900);
-          inspector.setCode(mission.solutionCode, mission.language);
+          const line = manualFixLine(mission, state.code);
+          if (!line) throw new Error('The remaining correction is missing');
+          inspector.setCodeView('code');
+          inspector.jumpTo(line);
+          await delay(850);
+          const lines = state.code.split('\n');
+          lines[line - 1] = mission.solutionCode.split('\n')[line - 1]!;
+          inspector.setCode(lines.join('\n'), mission.language);
           syncCode();
-          if (line) inspector.jumpTo(line);
-          await delay(800);
+          inspector.jumpTo(line);
+          await delay(750);
         }
+        status.textContent = t('demo.practice', { stage: step });
+        await inspector.runPublicSample();
+        await delay(1000);
         status.textContent = t('demo.flight', { stage: step });
         await launchOwn();
+        if (flight.mode === 'workbench') throw new Error('Submission did not start a flight');
         while (flight.mode !== 'landed') await delay(100);
         if (progress.missionStars[mission.id] !== 3) throw new Error('Flight did not earn three stars');
         status.textContent = t('demo.result', { stage: step });
         await delay(950);
       }
       status.textContent = t('demo.finale');
-      // The regular final landing opens the film. Show its opening and its victory card.
       if (!cutscene.isOpen) throw new Error('Finale did not open');
-      await delay(4500);
-      cutscene.skipToOath();
-      await delay(1200);
-      cutscene.finish();
+      await finishFilm();
       status.textContent = t('demo.done');
     } catch (error) {
       console.error(error);

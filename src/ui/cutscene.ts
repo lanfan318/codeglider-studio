@@ -133,6 +133,7 @@ export class SabotageCutscene {
   private readonly fileInput: HTMLInputElement;
 
   private active = false;
+  private autoplayMuted = false;
   private mode: CutsceneMode = 'tribulation_fail';
   private pilotName = '';
   private raf = 0;
@@ -227,6 +228,7 @@ export class SabotageCutscene {
         else this.builtinFailFailed = false;
         if (this.active) this.play(this.pilotName, this.mode);
       } else if (act === 'toggle-mute') {
+        this.autoplayMuted = false;
         this.videoEl.muted = !this.videoEl.muted;
         if (!this.videoEl.muted && this.videoEl.paused && this.active && !this.firedOath) {
           void this.videoEl.play().catch(() => {});
@@ -275,6 +277,18 @@ export class SabotageCutscene {
     return this.active;
   }
 
+  get isOpening(): boolean {
+    return this.active && this.mode === 'tribulation_fail';
+  }
+
+  resumeAutoplayAudio(): void {
+    if (this.autoplayMuted && this.isVideoMode && !this.firedOath) {
+      this.videoEl.muted = false;
+      this.autoplayMuted = false;
+      this.renderTopHud();
+    }
+  }
+
   get isOathReady(): boolean {
     return this.active && this.firedOath;
   }
@@ -321,6 +335,7 @@ export class SabotageCutscene {
     this.pilotName = pilotName;
     this.mode = mode;
     this.active = true;
+    this.autoplayMuted = false;
     this.firedStrike = false;
     this.firedMorph = false;
     this.firedOath = false;
@@ -358,6 +373,7 @@ export class SabotageCutscene {
           // If browser blocks unmuted autoplay, gracefully fall back to muted playback so the video never stalls.
           if (!this.active || this.firedOath || this.activeVideoKind === 'none' || this.videoEl.getAttribute('src') !== videoSrc) return;
           this.videoEl.muted = true;
+          this.autoplayMuted = true;
           this.renderTopHud();
           void this.videoEl.play().catch(() => {});
         });

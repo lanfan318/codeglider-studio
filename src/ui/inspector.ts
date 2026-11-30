@@ -327,8 +327,7 @@ export class Inspector {
       else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
       else if (b.dataset.quizHint !== undefined) {
         const slot = Number(b.dataset.quizHint);
-        this.openQuizHint = this.openQuizHint === slot ? null : slot;
-        this.renderAcademyBar();
+        this.showQuizHint(this.openQuizHint === slot ? null : slot);
       } else if (b.dataset.act === 'm-assist') this.ev.onAssistMission?.(this.openQuizHint ?? undefined);
       else if (b.dataset.act === 'practice') {
         this.setCompactPane('editor');
@@ -599,6 +598,31 @@ export class Inspector {
       button.classList.toggle('on', active);
       button.setAttribute('aria-pressed', String(active));
     }
+  }
+
+  showPublicSample(): void {
+    this.setCompactPane('tools');
+    this.academyBar.querySelector('.school-sample')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  showQuizHint(slot: number | null): void {
+    this.setCompactPane('tools');
+    this.openQuizHint = slot;
+    this.renderAcademyBar();
+    if (slot !== null) this.academyBar.querySelector('.ac-hint')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  fillQuizBlank(slot: number): void {
+    const mission = this.activeMission;
+    if (mission?.quizKind !== 'fill') throw new Error('Expected an inline fill question');
+    this.setCompactPane('editor');
+    this.setCodeView('fill');
+    this.blanks.fillFromSolution(slot, mission.solutionCode);
+  }
+
+  async runPublicSample(): Promise<void> {
+    this.setCompactPane('editor');
+    await this.pythonConsole.runSample();
   }
 
   setRouteState(route: 'lab' | 'academy', mission: MissionDef | null, evalRes: MissionEvaluation | null, progress: ProgressState): void {

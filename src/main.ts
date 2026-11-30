@@ -109,6 +109,7 @@ function loadProgress(): ProgressState {
 
 let progress: ProgressState = loadProgress();
 let missionDrafts: Record<string, string> = {};
+const firstQuizScores = new Map<string, number>();
 let activeMission: MissionDef | null = null;
 let booted = false;
 
@@ -565,6 +566,7 @@ function resetProgress(): void {
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   progress = emptyProgress();
   missionDrafts = {};
+  firstQuizScores.clear();
   flight.last = null;
   flight.pending = null;
   pendingSkinUpgradeCeremony = false;
@@ -1125,7 +1127,7 @@ async function launchOwn(): Promise<void> {
     const request = ++launchRequest;
     const { code, screen, spec } = state;
     const mode = flight.mode;
-    const outputs = await runExamples(code, mission.examples);
+    const outputs = await runExamples(code, mission.examples, mission.optimization);
     if (request !== launchRequest || mission !== activeMission || inspector.code !== code ||
         state.spec !== spec || state.screen !== screen || flight.mode !== mode || cutscene.isOpen) return;
     exampleRun = { mission, code, outputs };
@@ -1286,6 +1288,14 @@ function land(): void {
     syncAllScreens();
   }
   const awakenedDef = awakenedSkinId ? getArtifactSkin(awakenedSkinId) : null;
+  let quizScore;
+  if (activeMission?.quizKind && missionEval?.outputs) {
+    const outputs = missionEval.outputs;
+    const passed = outputs.filter(o => o.passed).length;
+    const points = activeMission.optimization && outputs.some(o => !o.optimizationMet) ? Math.min(2, passed) : passed;
+    if (!firstQuizScores.has(activeMission.id)) firstQuizScores.set(activeMission.id, points);
+    quizScore = { points, first: firstQuizScores.get(activeMission.id)!, total: [...firstQuizScores.values()].reduce((sum, n) => sum + n, 0) };
+  }
   const resultPayload: Parameters<Hud['showResult']>[0] = {
     labEntryStep: state.route === 'lab' ? defaultAcademyStep() : undefined,
     grade: flight.grade,
@@ -1304,6 +1314,7 @@ function land(): void {
             step: activeMission.step,
             titleKey: activeMission.titleKey,
             hintKey: activeMission.hintKey,
+            quizScore,
             eval: missionEval,
             hasNext: activeMission.step < MISSIONS.length,
           }

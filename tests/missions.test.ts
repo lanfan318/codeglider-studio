@@ -170,6 +170,25 @@ describe('Classroom 1:1 Chinese Pseudocode <-> Python bridge', () => {
 });
 
 describe('High school Python campaign', () => {
+  it('offers two debugging, two fill-in and two optimization questions', () => {
+    expect(CLASSROOM_MISSIONS.map(m => m.quizKind)).toEqual(['debug', 'debug', 'fill', 'fill', 'optimize', 'optimize']);
+    for (const m of CLASSROOM_MISSIONS.filter(m => m.quizKind === 'fill')) {
+      expect(m.starterCode.match(/___[123]___/g)).toEqual(['___1___', '___2___', '___3___']);
+      expect(m.solutionCode).not.toContain('___');
+    }
+  });
+
+  it.each(CLASSROOM_MISSIONS.filter(m => m.optimization))('requires the optimization as well as correct output on stage $step', m => {
+    const { facts, spec } = buildSpecWithFacts(m.solutionCode, { language: 'python' });
+    const track = simulateFlight(spec);
+    const outputs = m.examples!.map(example => ({ ...example, actual: example.expected, passed: true, optimizationMet: true }));
+    expect(m.evaluate(m.solutionCode, facts, spec, track, outputs).stars).toBe(3);
+    outputs[0]!.optimizationMet = false;
+    const partial = m.evaluate(m.starterCode, facts, spec, track, outputs);
+    expect(partial.stars).toBe(0);
+    expect(partial.checks[0]?.passed).toBe(false);
+  });
+
   it.each(CLASSROOM_MISSIONS)('stage $step repairs one line per assist and preserves student edits', m => {
     let draft = '# my prediction\n' + m.starterCode;
     for (const checkpoint of m.rescueSteps) {

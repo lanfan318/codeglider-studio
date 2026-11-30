@@ -95,7 +95,6 @@ function groupFindings(findings: readonly Finding[]): GroupedIssue[] {
 }
 
 function moduleHealthOf(spec: OrigamiChimeraSpec, m: DnaModule): ModuleHealth {
-  const clips = spec.base.hardware.items.filter((i) => i.kind === 'paperclip').reduce((s, i) => s + i.count, 0);
   const failedGates = (['structure', 'modularity', 'naming', 'readability', 'hygiene'] as const).filter((d) => spec.scores[d] < 60).length;
 
   if (m === 'aeroFx') {
@@ -109,42 +108,20 @@ function moduleHealthOf(spec: OrigamiChimeraSpec, m: DnaModule): ModuleHealth {
     return { state: 'ok', badge: t('module.status.ok'), issues: [] };
   }
 
-  if (m === 'hardware') {
-    const issues = groupFindings(spec.findings.filter((f) => f.dimension === 'hygiene' || f.dimension === 'guard'));
-    const hasErr = clips > 0 || spec.scores.hygiene < 60 || issues.some((x) => x.severity === 'error');
-    if (hasErr) {
-      return {
-        state: 'err',
-        badge: t('module.status.issues', { n: Math.max(1, issues.length) }),
-        issues,
-      };
-    }
-    if (issues.length > 0) {
-      return { state: 'warn', badge: t('module.status.tips', { n: issues.length }), issues };
-    }
-    return { state: 'ok', badge: t('module.status.ok'), issues: [] };
-  }
-
-  const dimMap: Record<Exclude<DnaModule, 'hardware' | 'aeroFx'>, DimensionId> = {
+  const dimMap: Record<Exclude<DnaModule, 'aeroFx'>, DimensionId> = {
     nose: 'structure',
     wings: 'modularity',
     tail: 'naming',
     paper: 'readability',
+    hardware: 'hygiene',
   };
   const dim = dimMap[m];
-  const score = spec.scores[dim];
-  const issues = groupFindings(spec.findings.filter((f) => f.dimension === dim));
-  const brokenVariant =
-    (m === 'nose' && spec.base.nose.variant === 'crushed') ||
-    (m === 'wings' && spec.base.wings.variant === 'ragged_scrap') ||
-    (m === 'tail' && spec.base.tail.variant === 'torn_tail') ||
-    (m === 'paper' && spec.base.paper.variant === 'graph_scrap');
-  const hasErr = score < 60 || brokenVariant || issues.some((x) => x.severity === 'error');
-  if (hasErr) {
-    return { state: 'err', badge: t('module.status.issues', { n: Math.max(1, issues.length) }), issues };
+  const issues = groupFindings(spec.findings.filter(f => f.dimension === dim || (m === 'hardware' && f.dimension === 'guard')));
+  if (issues.some(issue => issue.severity === 'error')) {
+    return { state: 'err', badge: t('module.status.issues', { n: issues.length }), issues };
   }
-  if (issues.length > 0 || score < 75) {
-    return { state: 'warn', badge: issues.length > 0 ? t('module.status.tips', { n: issues.length }) : `${Math.round(score)} pts`, issues };
+  if (issues.length > 0) {
+    return { state: 'warn', badge: t('module.status.tips', { n: issues.length }), issues };
   }
   return { state: 'ok', badge: t('module.status.ok'), issues: [] };
 }
@@ -312,6 +289,14 @@ export class Inspector {
       const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!b || b.disabled) return;
       if (b.dataset.mstep) this.ev.onSelectMission?.(Number(b.dataset.mstep));
+      else if (b.dataset.blank) {
+        this.setCodeView('code');
+        const token = b.dataset.blank;
+        const pos = this.textarea.value.indexOf(token);
+        if (pos < 0) return;
+        this.jumpTo(this.textarea.value.slice(0, pos).split('\n').length);
+        this.textarea.setSelectionRange(pos, pos + token.length);
+      }
       else if (b.dataset.fixLine) this.jumpTo(Number(b.dataset.fixLine));
       else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
       else if (b.dataset.act === 'm-assist') this.ev.onAssistMission?.();
@@ -562,6 +547,9 @@ export class Inspector {
     this.activeMission = mission;
     this.activeMissionEval = evalRes;
     this.progress = progress;
+    const startLabel = this.startBtn.querySelector<HTMLElement>('[data-i18n]')!;
+    startLabel.dataset.i18n = mission?.quizKind ? 'school.submit' : 'game.start';
+    startLabel.textContent = t(startLabel.dataset.i18n);
     this.labBar.hidden = route !== 'lab';
     this.mapBtn.hidden = route !== 'academy';
     this.academyBar.hidden = route !== 'academy';
@@ -630,6 +618,10 @@ export class Inspector {
       : undefined;
     const realm = STAGE_REALMS[m.step];
     const fixLine = left === 0 ? manualFixLine(m, this.canonicalCode) ?? remaining?.line : undefined;
+    const blanks = m.quizKind === 'fill' ? [1, 2, 3].map(n => {
+      const token = `___${n}___`;
+      return `<button type="button" class="ac-mini" data-blank="${token}"${this.canonicalCode.includes(token) ? '' : ' disabled'}>${esc(t('school.blank', { n }))}</button>`;
+    }).join(' ') : '';
 
     this.academyBar.innerHTML = `
       <div class="ac-top">
@@ -642,13 +634,15 @@ export class Inspector {
           <small>${esc(t(realm.envTagKey))}</small>
         </div>
         <div class="ac-brief-head">
-          <b>${esc(t('mission.ui.stageTag', { n: m.step }))} · ${esc(t(m.titleKey))}</b>
+          <b>${esc(t(m.quizKind ? 'school.question' : 'mission.ui.stageTag', { n: m.step }))} · ${m.quizKind ? esc(t('school.' + m.quizKind)) + ' · ' : ''}${esc(t(m.titleKey))}</b>
           <span class="ac-actions">
             <button type="button" class="ac-mini${this.hintOpen ? ' on' : ''}" data-act="m-hint">💡 ${esc(t('mission.ui.hint'))}</button>
             <button type="button" class="ac-mini" data-act="m-reset">↺ ${esc(t('mission.ui.reset'))}</button>
           </span>
         </div>
         <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
+        ${m.step === 1 && m.quizKind ? `<p class="ac-story">${esc(t('school.rules'))}</p>` : ''}
+        ${blanks ? `<div class="school-blanks">${blanks}</div>` : ''}
         ${m.examples ? `<div class="school-sample"><b>${esc(t('school.sample'))}</b><span>${esc(t('school.input'))} <code>${esc(m.examples[0]!.input)}</code></span><span>${esc(t('school.expected'))} <code>${esc(m.examples[0]!.expected)}</code></span></div>` : `<ul class="ac-checks">${checksHtml}</ul>`}
         <div class="ac-assist-row">
           <button type="button" class="ac-assist-btn${left <= 0 ? ' empty' : ''}${this.tutorialStep === 2 && !assistDisabled ? ' tut-pulse' : ''}" data-act="m-assist"${assistDisabled ? ' disabled' : ''} title="${esc(t('mission.ui.assistTip'))}">
@@ -714,7 +708,9 @@ export class Inspector {
                 </li>`,
               )
               .join('')}</ul>`
-          : `<div class="cc-clean">✓ ${esc(t('module.drawer.clean'))}</div>`;
+          : health.state === 'ok'
+            ? `<div class="cc-clean">✓ ${esc(t('module.drawer.clean'))}</div>`
+            : `<div>${esc(t('module.drawer.flightScore'))}</div>`;
 
         drawer = `<div class="cc-drawer">
           <div class="cc-drawer-head">

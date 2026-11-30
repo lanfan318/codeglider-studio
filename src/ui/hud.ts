@@ -122,7 +122,7 @@ export class Hud {
       crashed: boolean;
       ghostDelta: number | null;
       diagnosis?: FlightDiagnosis;
-      mission?: { step: number; titleKey: string; hintKey: string; eval: MissionEvaluation; hasNext: boolean };
+      mission?: { step: number; titleKey: string; hintKey: string; eval: MissionEvaluation; hasNext: boolean; quizScore?: { points: number; first: number; total: number } };
       labEntryStep?: number;
       trialSkinNameKey?: string;
       prologue?: boolean;
@@ -240,10 +240,14 @@ export class Hud {
         if (nextBtn) nextBtn.hidden = !canNext;
         if (replayBtn) replayBtn.classList.toggle('on', !canNext);
         if (ev.outputs) {
+          const outputPass = ev.outputs.every(o => o.passed);
+          const verdict = ev.stars === 3 ? 'school.cleared' : outputPass ? 'school.optimizeAgain' : 'school.tryAgain';
           const rows = ev.outputs.map(o => `<tr><td>${o.passed ? '✓' : '✗'}</td><td><code>${esc(o.input)}</code></td>
             <td><code>${esc(o.expected)}</code></td><td><code>${esc(o.error || o.actual || '—')}</code></td></tr>`).join('');
           missionEl.innerHTML = `<div class="ms-verdict ${canNext || ev.stars === 3 ? 'clear' : 'fail'}">
-            <b>${esc(t(ev.stars === 3 ? 'school.cleared' : 'school.tryAgain'))}</b>
+            <b>${esc(t(verdict))}</b>
+            ${m.quizScore ? `<p class="quiz-score">${esc(t('school.score', m.quizScore))}</p>` : ''}
+            ${ev.checks.map(c => `<p class="quiz-check">${c.passed ? '✓' : '✗'} ${esc(t(c.labelKey))}</p>`).join('')}
             ${ev.stars === 0 ? `<p>${fmtTip(t(m.hintKey))}</p>` : ''}
             <table class="school-results"><thead><tr><th>✓</th><th>${esc(t('school.input'))}</th><th>${esc(t('school.expected'))}</th><th>${esc(t('school.actual'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
         } else if (!ev.contractPassed) {

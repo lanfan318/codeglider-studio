@@ -25,12 +25,14 @@ export interface MissionEvaluation {
 export interface Example {
   input: string;
   expected: string;
+  readLimit?: number;
 }
 
 export interface ExampleOutput extends Example {
   actual: string;
   passed: boolean;
   error?: string;
+  optimizationMet?: boolean;
 }
 
 export const MAX_MISSION_ASSISTS = 3;
@@ -52,6 +54,8 @@ export interface MissionDef {
   solutionCode: string;
   manualFixRule?: string;
   examples?: readonly Example[];
+  quizKind?: 'debug' | 'fill' | 'optimize';
+  optimization?: 'noSort' | 'earlyStop';
   manualLine?: string;
   lineRepairs?: readonly (readonly [string, string])[];
   evaluate(code: string, facts: CodeFacts, spec: OrigamiChimeraSpec, track: FlightTrack | null, outputs?: readonly ExampleOutput[]): MissionEvaluation;

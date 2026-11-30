@@ -420,7 +420,7 @@ export class GameScreens {
       const unlocked = m.step === 1 || prog.teacherUnlockAll || (prog.missionStars[MISSIONS[m.step - 2]!.id] ?? 0) >= 1;
       const active = this.lastRoute === 'academy' && this.lastStep === m.step;
       const starRow = [1, 2, 3].map((k) => `<i class="${k <= s ? 'lit' : ''}">${k <= s ? '★' : '☆'}</i>`).join('');
-      const gateLabel = t(STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
+      const gateLabel = t(m.quizKind ? 'school.' + m.quizKind : STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
       const curseSub = m.examples ? '' : t(`story.stage${m.step}.sub`);
       const realm = STAGE_REALMS[m.step];
       const pairedSkin = skinForStageStep(m.step);
@@ -466,8 +466,8 @@ export class GameScreens {
         <header class="map-head">
           <button type="button" class="pill" data-act="back-lobby">← ${esc(t('nav.lobby'))}</button>
           <div class="map-title">
-            <h2>🗺 ${esc(t('map.titleNamed', { name: pilotName }))}</h2>
-            <small>${esc(t('map.subtitleNamed', { name: pilotName }))}</small>
+            <h2>🗺 ${esc(t(MISSIONS[0]?.quizKind ? 'school.quizTitle' : 'map.titleNamed', { name: pilotName }))}</h2>
+            <small>${esc(t(MISSIONS[0]?.quizKind ? 'school.rules' : 'map.subtitleNamed', { name: pilotName }))}</small>
           </div>
           <div class="map-tools">
             <button type="button" class="pill" data-act="edit-name">✎ ${esc(pilotName)}</button>

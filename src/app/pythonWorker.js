@@ -1,6 +1,15 @@
 // This script runs after the embedded Skulpt runtime in a dedicated classic Worker.
-self.onmessage = ({ data: { code, inputs } }) => {
+function usesSorting(node) {
+  if (Array.isArray(node)) return node.some(usesSorting);
+  if (!node?._astname) return false;
+  if (node._astname === 'Name' && node.id.v === 'sorted') return true;
+  if (node._astname === 'Attribute' && node.attr.v === 'sort') return true;
+  return Object.values(node).some(usesSorting);
+}
+
+self.onmessage = ({ data: { code, inputs, optimization } }) => {
   delete Sk.builtins.jseval;
+  let sorted;
   const results = inputs.map(input => {
     const lines = input.split('\n');
     let cursor = 0;
@@ -25,7 +34,11 @@ self.onmessage = ({ data: { code, inputs } }) => {
     });
     try {
       Sk.importMainWithBody('__main__', false, code, false);
-      return { actual: actual.trim() };
+      if (optimization === 'noSort' && sorted === undefined) {
+        const parsed = Sk.parse('quiz.py', code);
+        sorted = usesSorting(Sk.astFromParse(parsed.cst, 'quiz.py', parsed.flags));
+      }
+      return { actual: actual.trim(), reads: cursor, sorted };
     } catch (err) {
       return { actual: actual.trim(), error: String(err).slice(0, 160) };
     }

@@ -4,7 +4,7 @@
 // 3. ShowroomScreen (`showroom`): Dedicated Legendary Skin Showcase with `🛸 试飞` (isolated from player progression).
 // 4. WidgetController: Resizable & draggable top-right floating 3D glider companion widget inside the Code Studio, plus real-time Morph Evolution pills.
 import { getLang, t } from '../i18n/index';
-import { MISSIONS } from '../missions/index';
+import { MISSIONS } from '../app/campaign';
 import {
    activeSkinOf,
   ALL_COLLECTIBLES,
@@ -421,7 +421,7 @@ export class GameScreens {
       const active = this.lastRoute === 'academy' && this.lastStep === m.step;
       const starRow = [1, 2, 3].map((k) => `<i class="${k <= s ? 'lit' : ''}">${k <= s ? '★' : '☆'}</i>`).join('');
       const gateLabel = t(STAGE_GATE_KEYS[idx] ?? 'dim.grade.name');
-      const curseSub = t(`story.stage${m.step}.sub`);
+      const curseSub = m.examples ? '' : t(`story.stage${m.step}.sub`);
       const realm = STAGE_REALMS[m.step];
       const pairedSkin = skinForStageStep(m.step);
       const skinUnlocked = isArtifactSkinUnlocked(prog, pairedSkin.id);
@@ -441,7 +441,7 @@ export class GameScreens {
           <small>${esc(t(realm.envTagKey))}</small>
         </div>
         <h3>${esc(t(m.titleKey))}</h3>
-        <div class="mn-lore">${esc(curseSub)}</div>
+        ${curseSub ? `<div class="mn-lore">${esc(curseSub)}</div>` : ''}
         <p>${fmtTip(t(m.storyKey))}</p>
         <div class="mn-foot">
           <small>${fmtTip(t(m.starTargetsKey[0]))}</small>

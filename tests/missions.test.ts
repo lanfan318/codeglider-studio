@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { pseudoToPython, pythonToPseudo } from '../src/analysis/index';
 import { resolveDefaults, resolveRoute } from '../src/app/defaults';
 import { getMission, MAX_MISSION_ASSISTS, MISSIONS } from '../src/missions/index';
+import { CLASSROOM_MISSIONS, manualFixLine, nextLineRepair } from '../src/missions/classroom';
 import { getPreset, PRESETS } from '../src/presets/index';
 import {
   ACHIEVEMENTS,
@@ -116,6 +117,7 @@ describe('Flight Academy 6-stage campaign & 3-step Auto-Fix Assist', () => {
 
 describe('Classroom 1:1 Chinese Pseudocode <-> Python bridge', () => {
   const pythonCorpus: [string, string][] = [
+    ...CLASSROOM_MISSIONS.map(m => [m.fileName, m.solutionCode] as [string, string]),
     ...MISSIONS.flatMap((m) => [
       [`${m.id}:starter`, m.starterCode] as [string, string],
       [`${m.id}:step1`, m.rescueSteps[0]] as [string, string],
@@ -164,6 +166,22 @@ describe('Classroom 1:1 Chinese Pseudocode <-> Python bridge', () => {
     const { facts } = buildSpecWithFacts(py, { language: 'python' });
     expect(facts.syntax.ok).toBe(true);
     expect(facts.functions[0]?.name).toBe('check_score');
+  });
+});
+
+describe('High school Python campaign', () => {
+  it.each(CLASSROOM_MISSIONS)('stage $step repairs one line per assist and preserves student edits', m => {
+    let draft = '# my prediction\n' + m.starterCode;
+    for (const checkpoint of m.rescueSteps) {
+      const repaired = nextLineRepair(m, draft)!;
+      expect(editedLines(draft, repaired)).toBe(1);
+      expect(repaired).toBe('# my prediction\n' + checkpoint);
+      draft = repaired;
+    }
+    expect(nextLineRepair(m, draft)).toBeUndefined();
+    expect(editedLines(m.rescueSteps[2], m.solutionCode)).toBe(m.step >= 5 ? 1 : 0);
+    expect(Boolean(manualFixLine(m, draft))).toBe(m.step >= 5);
+    expect(manualFixLine(m, m.solutionCode)).toBeUndefined();
   });
 });
 

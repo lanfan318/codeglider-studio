@@ -1610,6 +1610,11 @@ body[data-theme='monument'] .ac-realm-pill span { color: var(--realm-a, var(--ac
   .map-grid { grid-template-columns: repeat(2, 1fr); }
 }
 .compact-workspace { display: none; }
+.school-sample { display: grid; gap: 5px; font-size: 12px; margin-block: 7px; }
+.school-sample span { display: flex; align-items: baseline; gap: 8px; }
+.school-sample code, .school-results code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.school-results { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+.school-results th, .school-results td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .demo-controls {
   position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 1000;
   display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 16px);

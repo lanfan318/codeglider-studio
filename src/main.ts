@@ -5,12 +5,15 @@
 import './styles.css';
 import { Vector2, Vector3 } from 'three';
 import type { CodeFacts } from './analysis/types';
-import { resolveDefaults, resolvePresetId, resolveRoute, type AppRoute } from './app/defaults';
+import { resolvePresetId, resolveRoute, type AppRoute } from './app/defaults';
+import { defaults, MISSIONS } from './app/campaign';
+import { runExamples } from './app/runExamples';
+import { manualFixLine, nextLineRepair } from './missions/classroom';
 import { FlightSynth } from './audio/flightSynth';
 import { buildFoldSvg } from './export/foldSvg';
 import { getLang, onLangChange, setLang, t, translate, type Lang } from './i18n/index';
 import type { ImportedFile } from './import/github';
-import { getMission, MAX_MISSION_ASSISTS, MISSIONS, type MissionDef } from './missions/index';
+import { getMission, MAX_MISSION_ASSISTS, type ExampleOutput, type MissionDef } from './missions/index';
 import { getPreset, PRESETS } from './presets/index';
 import {
   activeSkinOf,
@@ -57,7 +60,6 @@ const SHOWROOM_INSET = 390;
 const params = new URLSearchParams(location.search);
 const demoBuild = __BUILD_TARGET__ === 'demo';
 let demoRunning = false;
-const defaults = resolveDefaults(params, __CLASSROOM_DEFAULT__);
 const routeInit = resolveRoute(params, defaults.mode);
 const freezeAtRaw = params.get('freezeAt') ?? params.get('freezeat');
 const freezeAt = freezeAtRaw !== null && Number.isFinite(Number(freezeAtRaw)) ? Math.min(1, Math.max(0, Number(freezeAtRaw))) : null;
@@ -456,7 +458,7 @@ const inspector = new Inspector(
     },
     onSelectArtifactSkin: (skinId) => selectArtifactSkin(skinId),
   },
-  defaults.mode === 'classroom' ? 'pseudo' : 'code',
+  'code',
 );
 
 const popover = new ModulePopover({
@@ -735,8 +737,8 @@ function applyMissionAssist(): void {
   const currentCode = inspector.code;
   if (currentCode === m.solutionCode) return;
   const stepIdx = Math.min(Math.max(used, m.rescueSteps.lastIndexOf(currentCode) + 1), m.rescueSteps.length - 1);
-  const nextCode = m.rescueSteps[stepIdx]!;
-  if (nextCode === currentCode) return;
+  const nextCode = m.lineRepairs ? nextLineRepair(m, currentCode) : m.rescueSteps[stepIdx];
+  if (nextCode === undefined || nextCode === currentCode) return;
   const nextUsed = used + 1;
   progress.missionAssistsUsed[m.id] = nextUsed;
   missionDrafts[m.id] = nextCode;
@@ -760,7 +762,9 @@ function rebuild(code: string, fromUserEdit = false, forceCeremony = false): voi
   const missionEval = state.route === 'academy' && activeMission ? activeMission.evaluate(code, facts, spec, null) : null;
   inspector.setRouteState(state.route, activeMission, missionEval, progress);
   inspector.setSpec(spec, state.title);
-  if (fromUserEdit && inspector.currentTutorialStep === 2 && (forceCeremony || spec.total > prevTotal + 0.5)) {
+  if (fromUserEdit && activeMission?.examples && inspector.currentTutorialStep > 0) {
+    inspector.setTutorialStep(3);
+  } else if (fromUserEdit && inspector.currentTutorialStep === 2 && (forceCeremony || spec.total > prevTotal + 0.5)) {
     inspector.setTutorialStep(3);
   }
 
@@ -824,7 +828,7 @@ function loadPreset(id: string): void {
 
 function loadMission(step: number, resetToStarter = false): void {
   const target = isMissionUnlocked(step) ? step : defaultAcademyStep();
-  const m = getMission(target) ?? MISSIONS[0]!;
+  const m = getMission(target, MISSIONS) ?? MISSIONS[0]!;
   if (flight.mode !== 'workbench') returnToWorkbench(true);
   popover.close();
   selectModule(null);
@@ -1112,8 +1116,20 @@ function beginFlightWithSpec(spec: OrigamiChimeraSpec, trialSkin: ShowroomSkin |
 }
 
 /** `▶ 开始`: launches the player's own current glider! */
-function launchOwn(): void {
+let launchRequest = 0;
+let exampleRun: { mission: MissionDef; code: string; outputs: ExampleOutput[] } | null = null;
+async function launchOwn(): Promise<void> {
   syncCode();
+  const mission = activeMission;
+  if (mission?.examples) {
+    const request = ++launchRequest;
+    const { code, screen, spec } = state;
+    const mode = flight.mode;
+    const outputs = await runExamples(code, mission.examples);
+    if (request !== launchRequest || mission !== activeMission || inspector.code !== code ||
+        state.spec !== spec || state.screen !== screen || flight.mode !== mode || cutscene.isOpen) return;
+    exampleRun = { mission, code, outputs };
+  }
   if (inspector.currentTutorialStep === 3) {
     progress.tutorialDone = true;
     inspector.setTutorialStep(0);
@@ -1226,7 +1242,8 @@ function land(): void {
   const ghostDelta = flight.ghost ? tr.distanceM - flight.ghost.track.distanceM : null;
   const missionEval =
     state.route === 'academy' && activeMission && state.spec && state.facts
-      ? activeMission.evaluate(state.code, state.facts, state.spec, tr)
+      ? activeMission.evaluate(state.code, state.facts, state.spec, tr,
+          exampleRun?.mission === activeMission && exampleRun.code === state.code ? exampleRun.outputs : undefined)
       : null;
   let awakenedSkinId: ArtifactSkinId | null = null;
   if (state.spec) {
@@ -1279,7 +1296,7 @@ function land(): void {
     awakenedSkin: awakenedDef
       ? { icon: awakenedDef.icon, nameKey: awakenedDef.nameKey, tierKey: awakenedDef.tierKey, descKey: awakenedDef.descKey }
       : undefined,
-    diagnosis: state.spec ? diagnoseFlight(state.spec, tr) : undefined,
+    diagnosis: state.spec && !activeMission?.examples ? diagnoseFlight(state.spec, tr) : undefined,
     mission:
       missionEval && activeMission
         ? {
@@ -1653,18 +1670,18 @@ function setupWalkthrough(): void {
           applyMissionAssist();
           await delay(420);
         }
-        if (mission.manualFixRule) {
+        if (mission.manualLine || mission.manualFixRule) {
           status.textContent = t('demo.fix', { stage: step });
-          const finding = state.spec?.findings.find(f => f.ruleId === mission.manualFixRule);
-          if (finding) inspector.jumpTo(finding.line);
+          const line = manualFixLine(mission, state.code) ?? state.spec?.findings.find(f => f.ruleId === mission.manualFixRule)?.line;
+          if (line) inspector.jumpTo(line);
           await delay(900);
           inspector.setCode(mission.solutionCode, mission.language);
           syncCode();
-          if (finding) inspector.jumpTo(finding.line);
+          if (line) inspector.jumpTo(line);
           await delay(800);
         }
         status.textContent = t('demo.flight', { stage: step });
-        launchOwn();
+        await launchOwn();
         while (flight.mode !== 'landed') await delay(100);
         if (progress.missionStars[mission.id] !== 3) throw new Error('Flight did not earn three stars');
         status.textContent = t('demo.result', { stage: step });

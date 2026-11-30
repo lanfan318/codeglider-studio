@@ -5,6 +5,7 @@
 // Scene 3 (4.3–6.0s): White-Model Rebirth — Morphs live into Tier 1 stark White-Model Paper Plane + 3+1 skin roadmap
 // Scene 4 (6.0s+):    Interactive Oath CTA — Begin restoring the paper airplane (with custom MP4/WebM video support)
 import { t } from '../i18n/index';
+import { defaults } from '../app/campaign';
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fmtTip = (s: string): string => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -550,7 +551,9 @@ export class SabotageCutscene {
     const isAscend = this.mode === 'ascension_win';
     const prefix = isAscend ? 'cutscene.ascend.' : 'cutscene.';
     const chapKey = `${prefix}beat${beat}.tag`;
-    const lineKey = `${prefix}beat${beat}.line`;
+    const lineKey = defaults.mode === 'classroom' && !isAscend && beat === 2
+      ? 'school.opening'
+      : `${prefix}beat${beat}.line`;
     const skinRoadmap = isAscend && beat === 3 ? this.renderSkinRoadmap('', true) : '';
     this.subBox.innerHTML = `
       ${skinRoadmap}
@@ -578,7 +581,7 @@ export class SabotageCutscene {
         <div class="cs-oath-card ascend-card">
           <div class="cs-oath-kicker">🌌 ${esc(t('cutscene.ascend.cardKicker'))}</div>
           <h2>${esc(t('cutscene.ascend.cardTitle', { name }))}</h2>
-          <p class="cs-story-lead">${fmtTip(t('cutscene.ascend.cardBody', { name }))}</p>
+          <p class="cs-story-lead">${fmtTip(t(defaults.mode === 'classroom' ? 'school.finale' : 'cutscene.ascend.cardBody', { name }))}</p>
           ${this.renderSkinRoadmap('oath-map', true)}
           <div class="cs-oath-actions">
             <button id="cutscene-begin-btn" type="button" class="game-cta start cs-begin-cta" data-cact="begin">

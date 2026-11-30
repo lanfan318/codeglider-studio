@@ -3,7 +3,7 @@
 import { getLang, t } from '../i18n/index';
 import { importFromGithub, importLocalFile, ImportError, type ImportedFile } from '../import/github';
 import { SNAPSHOTS } from '../import/snapshots';
-import { MISSIONS } from '../missions/index';
+import { MISSIONS } from '../app/campaign';
 import {
   ACHIEVEMENTS,
   ALL_COLLECTIBLES,
@@ -311,6 +311,10 @@ export class GuideDrawer extends Overlay {
   }
 
   private classroom(): string {
+    if (MISSIONS[0]?.examples) {
+      return `<p class="g-intro">${esc(t('school.guide'))}</p><ol class="g-steps">${MISSIONS.map(m =>
+        `<li><b>${esc(t(m.titleKey))}</b><div>${esc(t(m.storyKey))}</div></li>`).join('')}</ol>`;
+    }
     const steps = [1, 2, 3, 4, 5, 6, 7]
       .map(
         (n) => `<li><div class="g-time">${esc(t(`guide.c.${n}.time`))}</div>

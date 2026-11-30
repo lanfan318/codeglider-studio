@@ -230,7 +230,13 @@ export class Hud {
         const canNext = ev.stars >= 1 && m.hasNext;
         if (nextBtn) nextBtn.hidden = !canNext;
         if (replayBtn) replayBtn.classList.toggle('on', !canNext);
-        if (!ev.contractPassed) {
+        if (ev.outputs) {
+          const rows = ev.outputs.map(o => `<tr><td>${o.passed ? '✓' : '✗'}</td><td><code>${esc(o.input)}</code></td>
+            <td><code>${esc(o.expected)}</code></td><td><code>${esc(o.error || o.actual || '—')}</code></td></tr>`).join('');
+          missionEl.innerHTML = `<div class="ms-verdict ${canNext || ev.stars === 3 ? 'clear' : 'fail'}">
+            <b>${esc(t(ev.stars === 3 ? 'school.cleared' : 'school.tryAgain'))}</b>
+            <table class="school-results"><thead><tr><th>✓</th><th>${esc(t('school.input'))}</th><th>${esc(t('school.expected'))}</th><th>${esc(t('school.actual'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        } else if (!ev.contractPassed) {
           missionEl.innerHTML = `<div class="ms-verdict fail">
             <b>⚠️ ${esc(t('mission.ui.contractBlocked'))}</b>
             <p>${esc(t(ev.contractReasonKey))}</p>

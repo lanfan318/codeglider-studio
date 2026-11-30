@@ -19,6 +19,18 @@ export interface MissionEvaluation {
   /** Earned stars after a flight (0..3). Always 0 when `track` is null or `contractPassed` is false. */
   stars: 0 | 1 | 2 | 3;
   starTargetsKey: [string, string, string];
+  outputs?: readonly ExampleOutput[];
+}
+
+export interface Example {
+  input: string;
+  expected: string;
+}
+
+export interface ExampleOutput extends Example {
+  actual: string;
+  passed: boolean;
+  error?: string;
 }
 
 export const MAX_MISSION_ASSISTS = 3;
@@ -39,7 +51,10 @@ export interface MissionDef {
   /** Reference 3-star solution verified by Vitest. */
   solutionCode: string;
   manualFixRule?: string;
-  evaluate(code: string, facts: CodeFacts, spec: OrigamiChimeraSpec, track: FlightTrack | null): MissionEvaluation;
+  examples?: readonly Example[];
+  manualLine?: string;
+  lineRepairs?: readonly (readonly [string, string])[];
+  evaluate(code: string, facts: CodeFacts, spec: OrigamiChimeraSpec, track: FlightTrack | null, outputs?: readonly ExampleOutput[]): MissionEvaluation;
 }
 
 const lines = (...l: string[]): string => l.join('\n') + '\n';
@@ -1010,9 +1025,9 @@ export const MISSIONS: readonly MissionDef[] = [
   },
 ];
 
-export function getMission(idOrStep: string | number): MissionDef | undefined {
-  if (typeof idOrStep === 'number') return MISSIONS.find((m) => m.step === idOrStep);
+export function getMission(idOrStep: string | number, missions = MISSIONS): MissionDef | undefined {
+  if (typeof idOrStep === 'number') return missions.find((m) => m.step === idOrStep);
   const byStep = /^(?:m|mission-?|stage-?)?([1-6])$/i.exec(idOrStep.trim());
-  if (byStep) return MISSIONS.find((m) => m.step === Number(byStep[1]));
-  return MISSIONS.find((m) => m.id === idOrStep);
+  if (byStep) return missions.find((m) => m.step === Number(byStep[1]));
+  return missions.find((m) => m.id === idOrStep);
 }

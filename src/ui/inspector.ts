@@ -5,7 +5,9 @@
 // - Persistent 3D-part <-> Code-line highlighting (`pinModuleHighlight` + `#part-link-bar`).
 import { pseudoToPython, pythonToPseudo } from '../analysis/index';
 import { t } from '../i18n/index';
-import { MAX_MISSION_ASSISTS, MISSIONS, type MissionDef, type MissionEvaluation } from '../missions/index';
+import { MAX_MISSION_ASSISTS, type MissionDef, type MissionEvaluation } from '../missions/index';
+import { MISSIONS } from '../app/campaign';
+import { manualFixLine, nextLineRepair } from '../missions/classroom';
 import {
   activeSkinOf,
   ARTIFACT_SKINS,
@@ -396,8 +398,9 @@ export class Inspector {
       return;
     }
     const pname = this.progress?.pilotName || t('story.defaultName');
-    const badgeKey = `tutorial.step${step}.badge`;
-    const bodyKey = `tutorial.step${step}.body`;
+    const prefix = this.activeMission?.examples ? 'school.tutorial' : 'tutorial';
+    const badgeKey = `${prefix}.step${step}.badge`;
+    const bodyKey = `${prefix}.step${step}.body`;
     const dots = [1, 2, 3]
       .map((n) => `<i class="${n < step ? 'done' : n === step ? 'cur' : ''}">${n < step ? '✓' : n}</i>`)
       .join('');
@@ -620,11 +623,13 @@ export class Inspector {
     const used = prog.missionAssistsUsed[m.id] ?? 0;
     const left = Math.max(0, MAX_MISSION_ASSISTS - used);
     const alreadySolved = this.canonicalCode === m.solutionCode;
-    const assistDisabled = left <= 0 || alreadySolved || this.canonicalCode === m.rescueSteps[2];
+    const noRepairs = m.lineRepairs && !nextLineRepair(m, this.canonicalCode);
+    const assistDisabled = left <= 0 || alreadySolved || noRepairs || this.canonicalCode === m.rescueSteps[2];
     const remaining = left === 0 && m.manualFixRule
       ? this.spec?.findings.find(f => f.ruleId === m.manualFixRule)
       : undefined;
     const realm = STAGE_REALMS[m.step];
+    const fixLine = left === 0 ? manualFixLine(m, this.canonicalCode) ?? remaining?.line : undefined;
 
     this.academyBar.innerHTML = `
       <div class="ac-top">
@@ -644,14 +649,14 @@ export class Inspector {
           </span>
         </div>
         <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
-        <ul class="ac-checks">${checksHtml}</ul>
+        ${m.examples ? `<div class="school-sample"><b>${esc(t('school.sample'))}</b><span>${esc(t('school.input'))} <code>${esc(m.examples[0]!.input)}</code></span><span>${esc(t('school.expected'))} <code>${esc(m.examples[0]!.expected)}</code></span></div>` : `<ul class="ac-checks">${checksHtml}</ul>`}
         <div class="ac-assist-row">
           <button type="button" class="ac-assist-btn${left <= 0 ? ' empty' : ''}${this.tutorialStep === 2 && !assistDisabled ? ' tut-pulse' : ''}" data-act="m-assist"${assistDisabled ? ' disabled' : ''} title="${esc(t('mission.ui.assistTip'))}">
             <span>🪄 ${esc(t(left <= 0 ? 'mission.ui.assistEmpty' : alreadySolved ? 'mission.ui.assistSolved' : 'mission.ui.assistBtn'))}</span>
             <b class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</b>
           </button>
         </div>
-        ${remaining ? `<button type="button" class="ac-hint" data-fix-line="${remaining.line}">${esc(t(`mission.m${m.step}.manualFix`, { line: remaining.line }))}</button>` : ''}
+        ${fixLine ? `<button type="button" class="ac-hint" data-fix-line="${fixLine}">${esc(t(`${m.examples ? 'school' : 'mission'}.m${m.step}.manualFix`, { line: fixLine }))}</button>` : ''}
         ${hintHtml}
       </div>`;
   }
@@ -930,7 +935,7 @@ export class Inspector {
     if (langChanged) this.renderEditorBar();
     this.title.textContent = title;
     this.subtitle.textContent = t('ui.subtitle', { paradigm: t(`paradigm.${spec.paradigm.primary}`), language: t(`language.${spec.language}`), loc: spec.stats.loc.code });
-    this.gradeNote.textContent = t('ui.grade.auto', { score: spec.total.toFixed(1) });
+    this.gradeNote.textContent = t(this.activeMission?.examples ? 'school.scoreNote' : 'ui.grade.auto', { score: spec.total.toFixed(1) });
     const g = spec.grade;
     this.seal.textContent = g;
     this.seal.dataset.grade = g;

@@ -54,6 +54,7 @@ export interface MissionDef {
   solutionCode: string;
   manualFixRule?: string;
   examples?: readonly Example[];
+  publicSample?: Example;
   quizKind?: 'debug' | 'fill' | 'optimize';
   optimization?: 'noSort' | 'earlyStop';
   manualLine?: string;

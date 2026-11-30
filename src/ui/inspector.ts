@@ -7,6 +7,7 @@ import { pseudoToPython, pythonToPseudo } from '../analysis/index';
 import { t } from '../i18n/index';
 import { MAX_MISSION_ASSISTS, type MissionDef, type MissionEvaluation } from '../missions/index';
 import { MISSIONS } from '../app/campaign';
+import { PythonConsole } from './pythonConsole';
 import { manualFixLine, nextLineRepair } from '../missions/classroom';
 import {
   activeSkinOf,
@@ -153,7 +154,8 @@ export interface InspectorEvents {
   /** Academy reset starter code clicked. */
   onResetMission?(): void;
   /** Academy quota-limited Auto-Fix Assist clicked (`🪄`). */
-  onAssistMission?(): void;
+  onAssistMission?(slot?: number): void;
+  usedQuizHints?(id: string): readonly number[];
   /** Teacher unlock-all stages toggled. */
   onToggleUnlockAll?(): void;
   /** Dismiss 3-step onboarding coach. */
@@ -167,6 +169,8 @@ export class Inspector {
   private readonly mapBtn: HTMLButtonElement;
   private readonly academyBar: HTMLElement;
   private readonly quizStatus: HTMLElement;
+  private readonly pythonConsole: PythonConsole;
+  private openQuizHint: number | null = null;
   private readonly skinStripBar: HTMLElement;
   private readonly sidebar: HTMLElement;
   private readonly sash: HTMLElement;
@@ -221,6 +225,7 @@ export class Inspector {
     this.mapBtn = q<HTMLButtonElement>('#studio-map-btn');
     this.academyBar = q('#academy-bar');
     this.quizStatus = q('#quiz-status');
+    this.pythonConsole = new PythonConsole(q('#python-console'), () => this.canonicalCode);
     q('#quiz-next').addEventListener('click', () => {
       if (this.activeMission && this.activeMission.step < MISSIONS.length) this.ev.onSelectMission?.(this.activeMission.step + 1);
     });
@@ -304,7 +309,15 @@ export class Inspector {
       }
       else if (b.dataset.fixLine) this.jumpTo(Number(b.dataset.fixLine));
       else if (b.dataset.act === 'm-reset') this.ev.onResetMission?.();
-      else if (b.dataset.act === 'm-assist') this.ev.onAssistMission?.();
+      else if (b.dataset.quizHint !== undefined) {
+        const slot = Number(b.dataset.quizHint);
+        this.openQuizHint = this.openQuizHint === slot ? null : slot;
+        this.renderAcademyBar();
+      } else if (b.dataset.act === 'm-assist') this.ev.onAssistMission?.(this.openQuizHint ?? undefined);
+      else if (b.dataset.act === 'practice') {
+        this.setCompactPane('editor');
+        this.pythonConsole.focus();
+      }
       else if (b.dataset.act === 'm-hint') {
         this.hintOpen = !this.hintOpen;
         this.renderAcademyBar();
@@ -350,6 +363,7 @@ export class Inspector {
     this.chips.addEventListener('focusout', () => this.ev.onChipHover(null));
 
     this.textarea.addEventListener('input', () => {
+      this.pythonConsole.clearOutput();
       this.canonicalCode = this.isPseudoActive ? pseudoToPython(this.textarea.value) : this.textarea.value;
       this.ev.onDraft(this.canonicalCode);
       this.paint();
@@ -547,7 +561,11 @@ export class Inspector {
     if (!this.progress || route !== this.route || mission?.id !== this.activeMission?.id) {
       this.setCompactPane(mission ? 'tools' : 'editor');
     }
-    if (mission?.id !== this.activeMission?.id) this.hintOpen = false;
+    if (mission?.id !== this.activeMission?.id) {
+      this.hintOpen = false;
+      this.openQuizHint = null;
+    }
+    this.pythonConsole.setMission(mission);
     this.route = route;
     this.activeMission = mission;
     this.activeMissionEval = evalRes;
@@ -629,6 +647,10 @@ export class Inspector {
       const token = `___${n}___`;
       return `<button type="button" class="ac-mini" data-blank="${token}"${this.canonicalCode.includes(token) ? '' : ' disabled'}>${esc(t('school.blank', { n }))}</button>`;
     }).join(' ') : '';
+    const slot = this.openQuizHint;
+    const usedSlots = this.ev.usedQuizHints?.(m.id) ?? [];
+    const hintButtons = m.lineRepairs?.map((_, i) =>
+      `<button type="button" class="ac-mini" data-quiz-hint="${i}" aria-expanded="${i === slot}">${usedSlots.includes(i) ? '✓ ' : ''}${esc(t('school.hintNumber', { n: i + 1 }))}</button>`).join(' ');
 
     this.academyBar.innerHTML = `
       <div class="ac-top">
@@ -643,20 +665,23 @@ export class Inspector {
         <div class="ac-brief-head">
           <b>${esc(t(m.quizKind ? 'school.question' : 'mission.ui.stageTag', { n: m.step }))} · ${m.quizKind ? esc(t('school.' + m.quizKind)) + ' · ' : ''}${esc(t(m.titleKey))}</b>
           <span class="ac-actions">
-            <button type="button" class="ac-mini${this.hintOpen ? ' on' : ''}" data-act="m-hint">💡 ${esc(t('mission.ui.hint'))}</button>
+            ${!m.quizKind ? `<button type="button" class="ac-mini${this.hintOpen ? ' on' : ''}" data-act="m-hint">💡 ${esc(t('mission.ui.hint'))}</button>` : ''}
             <button type="button" class="ac-mini" data-act="m-reset">↺ ${esc(t('mission.ui.reset'))}</button>
           </span>
         </div>
         <p class="ac-story">${fmtTip(t(m.storyKey))}</p>
         ${m.step === 1 && m.quizKind ? `<p class="ac-story">${esc(t('school.rules'))}</p>` : ''}
         ${blanks ? `<div class="school-blanks">${blanks}</div>` : ''}
-        ${m.examples ? `<div class="school-sample"><b>${esc(t('school.sample'))}</b><span>${esc(t('school.input'))} <code>${esc(m.examples[0]!.input)}</code></span><span>${esc(t('school.expected'))} <code>${esc(m.examples[0]!.expected)}</code></span></div>` : `<ul class="ac-checks">${checksHtml}</ul>`}
+        ${m.publicSample ? `<div class="school-sample"><b>${esc(t('school.sample'))}</b><span>${esc(t('school.input'))} <code>${esc(m.publicSample.input)}</code></span><span>${esc(t('school.expected'))} <code>${esc(m.publicSample.expected)}</code></span><button type="button" class="ac-mini" data-act="practice">${esc(t('school.openPractice'))}</button></div>` : `<ul class="ac-checks">${checksHtml}</ul>`}
+        ${hintButtons ? `<div class="quiz-hints">${hintButtons} <span class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</span></div>
+          ${slot !== null ? `<div class="ac-hint"><p>${esc(t('school.m' + m.step + '.hint' + (slot + 1)))}</p>
+            <button class="ac-mini" type="button" data-act="m-assist"${usedSlots.includes(slot) || !nextLineRepair(m, this.canonicalCode, slot) ? ' disabled' : ''}>${esc(t(usedSlots.includes(slot) ? 'school.hintUsed' : 'school.applyHint'))}</button></div>` : ''}` : `
         <div class="ac-assist-row">
           <button type="button" class="ac-assist-btn${left <= 0 ? ' empty' : ''}${this.tutorialStep === 2 && !assistDisabled ? ' tut-pulse' : ''}" data-act="m-assist"${assistDisabled ? ' disabled' : ''} title="${esc(t('mission.ui.assistTip'))}">
             <span>🪄 ${esc(t(left <= 0 ? 'mission.ui.assistEmpty' : alreadySolved ? 'mission.ui.assistSolved' : 'mission.ui.assistBtn'))}</span>
             <b class="ac-quota">${left}/${MAX_MISSION_ASSISTS}</b>
           </button>
-        </div>
+        </div>`}
         ${fixLine ? `<button type="button" class="ac-hint" data-fix-line="${fixLine}">${esc(t(`${m.examples ? 'school' : 'mission'}.m${m.step}.manualFix`, { line: fixLine }))}</button>` : ''}
         ${hintHtml}
       </div>`;
@@ -776,6 +801,7 @@ export class Inspector {
   }
 
   setCode(code: string, language: Language): void {
+    this.pythonConsole.clearOutput();
     window.clearTimeout(this.debounce);
     window.clearTimeout(this.cursorTimer);
     this.language = language;

@@ -38,9 +38,9 @@ self.onmessage = ({ data: { code, inputs, optimization } }) => {
         const parsed = Sk.parse('quiz.py', code);
         sorted = usesSorting(Sk.astFromParse(parsed.cst, 'quiz.py', parsed.flags));
       }
-      return { actual: actual.trim(), reads: cursor, sorted };
+      return { actual, reads: cursor, sorted };
     } catch (err) {
-      return { actual: actual.trim(), error: String(err).slice(0, 160) };
+      return { actual, error: String(err).slice(0, 160) };
     }
   });
   self.postMessage(results);

@@ -170,6 +170,18 @@ describe('Classroom 1:1 Chinese Pseudocode <-> Python bridge', () => {
 });
 
 describe('High school Python campaign', () => {
+  it.each(CLASSROOM_MISSIONS)('uses three private inputs distinct from the stage $step public sample', m => {
+    expect(m.publicSample?.input).toBeTruthy();
+    expect(new Set(m.examples!.map(x => x.input)).size).toBe(3);
+    expect(m.examples!.map(x => x.input)).not.toContain(m.publicSample!.input);
+  });
+
+  it('repairs the selected partially filled line while preserving edits in the other blanks', () => {
+    const m = CLASSROOM_MISSIONS[2]!;
+    const draft = m.starterCode.replace('___1___', '___0;___').replace('___3___', '___i%2==0___');
+    expect(nextLineRepair(m, draft, 2)).toBe(draft.replace('___i%2==0___', 'i % 2 == 0'));
+  });
+
   it('offers two debugging, two fill-in and two optimization questions', () => {
     expect(CLASSROOM_MISSIONS.map(m => m.quizKind)).toEqual(['debug', 'debug', 'fill', 'fill', 'optimize', 'optimize']);
     for (const m of CLASSROOM_MISSIONS.filter(m => m.quizKind === 'fill')) {

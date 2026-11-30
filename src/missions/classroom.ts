@@ -2,7 +2,7 @@ import type { Example, MissionDef } from './index';
 
 // Each pair is one editable line: starter text, followed by the corrected Python.
 type Line = string | readonly [string, string];
-function lesson(step: MissionDef['step'], id: string, quizKind: NonNullable<MissionDef['quizKind']>, lines: Line[], examples: Example[], optimization?: MissionDef['optimization']): MissionDef {
+function lesson(step: MissionDef['step'], id: string, quizKind: NonNullable<MissionDef['quizKind']>, lines: Line[], publicSample: Example, examples: Example[], optimization?: MissionDef['optimization']): MissionDef {
   const repairs = lines.flatMap((line, i) => typeof line === 'string' ? [] : [i]);
   const snapshot = (repairsApplied: number) => lines.map((line, i) =>
     typeof line === 'string' ? line : repairs.slice(0, repairsApplied).includes(i) ? line[1] : line[0],
@@ -11,7 +11,7 @@ function lesson(step: MissionDef['step'], id: string, quizKind: NonNullable<Miss
   const manual = lines[repairs[3] ?? -1];
   const lineRepairs = lines.filter((line): line is readonly [string, string] => typeof line !== 'string').slice(0, 3);
   return {
-    step, id, language: 'python', fileName: `quiz_0${step}.py`, examples, quizKind, optimization,
+    step, id, language: 'python', fileName: `quiz_0${step}.py`, publicSample, examples, quizKind, optimization,
     titleKey: prefix + '.title', storyKey: prefix + '.story', hintKey: prefix + '.hint',
     contractFailKey: 'school.tryAgain',
     starTargetsKey: [optimization ? 'school.optimizationGoal' : 'school.allCases', 'school.allCases', 'school.allCases'],
@@ -34,7 +34,7 @@ export const CLASSROOM_MISSIONS: readonly MissionDef[] = [
     ['minutes = seconds // 100', 'minutes = seconds // 60'],
     ['rest = seconds % 100', 'rest = seconds % 60'],
     ['print(rest, minutes)', 'print(minutes, rest)'],
-  ], [{ input: '125', expected: '2 5' }, { input: '60', expected: '1 0' }, { input: '9', expected: '0 9' }]),
+  ], { input: '125', expected: '2 5' }, [{ input: '3674', expected: '61 14' }, { input: '60', expected: '1 0' }, { input: '9', expected: '0 9' }]),
   lesson(2, 'm2-tail-rudder', 'debug', [
     ['score = len(input())', 'score = int(input())'],
     ['if score > 90:', 'if score >= 90:'],
@@ -43,7 +43,7 @@ export const CLASSROOM_MISSIONS: readonly MissionDef[] = [
     '    print("B")',
     'else:',
     '    print("C")',
-  ], [{ input: '90', expected: 'A' }, { input: '60', expected: 'B' }, { input: '59', expected: 'C' }]),
+  ], { input: '75', expected: 'B' }, [{ input: '90', expected: 'A' }, { input: '60', expected: 'B' }, { input: '59', expected: 'C' }]),
   lesson(3, 'm3-needle-nose', 'fill', [
     'n = int(input())',
     ['total = ___1___', 'total = 0'],
@@ -51,7 +51,7 @@ export const CLASSROOM_MISSIONS: readonly MissionDef[] = [
     ['    if ___3___:', '    if i % 2 == 0:'],
     '        total = total + i',
     'print(total)',
-  ], [{ input: '6', expected: '12' }, { input: '5', expected: '6' }, { input: '1', expected: '0' }]),
+  ], { input: '6', expected: '12' }, [{ input: '10', expected: '30' }, { input: '5', expected: '6' }, { input: '1', expected: '0' }]),
   lesson(4, 'm4-spread-wings', 'fill', [
     'n = int(input())',
     ['count = ___1___', 'count = 0'],
@@ -60,7 +60,7 @@ export const CLASSROOM_MISSIONS: readonly MissionDef[] = [
     ['    if ___3___:', '    if score >= 60:'],
     '        count = count + 1',
     'print(count)',
-  ], [{ input: '4\n80\n59\n60\n91', expected: '3' }, { input: '1\n60', expected: '1' }, { input: '2\n48\n52', expected: '0' }]),
+  ], { input: '4\n80\n59\n60\n91', expected: '3' }, [{ input: '5\n61\n78\n44\n90\n100', expected: '4' }, { input: '1\n60', expected: '1' }, { input: '2\n48\n52', expected: '0' }]),
   lesson(5, 'm5-hex-shield', 'optimize', [
     'temps = list(map(int, input().split()))',
     ['highest = sorted(temps)[0]', 'highest = temps[0]'],
@@ -68,7 +68,7 @@ export const CLASSROOM_MISSIONS: readonly MissionDef[] = [
     ['    if temp >= highest:', '    if temp > highest:'],
     ['        highest = sorted([highest, temp])[-1]', '        highest = temp'],
     'print(highest)',
-  ], [{ input: '18 24 20', expected: '24' }, { input: '-7 -2 -5 -2', expected: '-2' }, { input: '-4', expected: '-4' }], 'noSort'),
+  ], { input: '18 24 20', expected: '24' }, [{ input: '12 15 9 27', expected: '27' }, { input: '-7 -2 -5 -2', expected: '-2' }, { input: '-4', expected: '-4' }], 'noSort'),
   lesson(6, 'm6-royal-master', 'optimize', [
     'n = int(input())',
     'target = input()',
@@ -79,7 +79,7 @@ export const CLASSROOM_MISSIONS: readonly MissionDef[] = [
     ['        position = i + 1', '        position = i'],
     ['        continue', '        break'],
     'print(position)',
-  ], [{ input: '3\nLi\nLi\nWu\nLi', expected: '1', readLimit: 3 }, { input: '3\nChen\nLi\nWu\nChen', expected: '3', readLimit: 5 }, { input: '2\nLin\nLi\nWu', expected: '0', readLimit: 4 }], 'earlyStop'),
+  ], { input: '3\nWu\nLi\nWu\nChen', expected: '2' }, [{ input: '3\nLi\nLi\nWu\nLi', expected: '1', readLimit: 3 }, { input: '3\nChen\nLi\nWu\nChen', expected: '3', readLimit: 5 }, { input: '2\nLin\nLi\nWu', expected: '0', readLimit: 4 }], 'earlyStop'),
 ];
 
 export function manualFixLine(mission: MissionDef, code: string): number | undefined {
@@ -88,12 +88,17 @@ export function manualFixLine(mission: MissionDef, code: string): number | undef
   if (index >= 0) return index + 1;
 }
 
-export function nextLineRepair(mission: MissionDef, code: string): string | undefined {
+export function nextLineRepair(mission: MissionDef, code: string, slot?: number): string | undefined {
   const lines = code.split('\n');
-  for (const [before, after] of mission.lineRepairs ?? []) {
-    const i = lines.findIndex(line => line.trim() === before.trim());
+  const repairs = mission.lineRepairs ?? [];
+  for (const [index, [before, after]] of repairs.entries()) {
+    if (slot !== undefined && index !== slot) continue;
+    const normalized = (s: string) => s.trim().replace(/;$/, '').trimEnd();
+    const prefix = before.trim().split('___')[0]!;
+    const i = lines.findIndex(line => normalized(line) === before.trim() ||
+      (mission.quizKind === 'fill' && /__/.test(line) && line.trim().startsWith(prefix)));
     if (i < 0) continue;
-    lines[i] = lines[i]!.replace(before.trim(), after.trim());
+    lines[i] = after;
     return lines.join('\n');
   }
 }

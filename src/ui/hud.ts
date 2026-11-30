@@ -243,14 +243,14 @@ export class Hud {
         if (ev.outputs) {
           const outputPass = ev.outputs.every(o => o.passed);
           const verdict = ev.stars === 3 ? 'school.cleared' : outputPass ? 'school.optimizeAgain' : 'school.tryAgain';
-          const rows = ev.outputs.map(o => `<tr><td>${o.passed ? '✓' : '✗'}</td><td><code>${esc(o.input)}</code></td>
-            <td><code>${esc(o.expected)}</code></td><td><code>${esc(o.error || o.actual || '—')}</code></td></tr>`).join('');
+          const rows = ev.outputs.map((o, i) => `<tr><th scope="row">${esc(t('school.hiddenCase', { n: i + 1 }))}</th>
+            <td>${esc(t(o.error ? 'school.caseError' : o.passed ? 'school.casePassed' : 'school.caseWrong'))}</td></tr>`).join('');
           missionEl.innerHTML = `<div class="ms-verdict ${canNext || ev.stars === 3 ? 'clear' : 'fail'}">
             <b>${r.crashed ? esc(t('ui.result.crash')) + ' · ' : ''}${esc(t(verdict))}</b>
             ${m.quizScore ? `<p class="quiz-score">${esc(t('school.score', m.quizScore))}</p>` : ''}
             ${ev.checks.map(c => `<p class="quiz-check">${c.passed ? '✓' : '✗'} ${esc(t(c.labelKey))}</p>`).join('')}
             ${ev.stars === 0 ? `<p>${fmtTip(t(m.hintKey))}</p>` : ''}
-            <table class="school-results"><thead><tr><th>✓</th><th>${esc(t('school.input'))}</th><th>${esc(t('school.expected'))}</th><th>${esc(t('school.actual'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+            <table class="school-results"><tbody>${rows}</tbody></table></div>`;
         } else if (!ev.contractPassed) {
           missionEl.innerHTML = `<div class="ms-verdict fail">
             <b>⚠️ ${esc(t('mission.ui.contractBlocked'))}</b>

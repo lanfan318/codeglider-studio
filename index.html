@@ -130,6 +130,15 @@
               <textarea id="code" class="code-layer" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Source code"></textarea>
             </div>
           </div>
+          <section id="python-console" class="python-console" hidden>
+            <div class="console-actions">
+              <label for="practice-input" data-i18n="school.practiceInput">Self-test input</label>
+              <button id="practice-sample" type="button" class="ac-mini" data-i18n="school.loadSample">Load sample</button>
+              <button id="practice-run" type="button" class="wide-btn" data-i18n="school.runCode">Run Python</button>
+            </div>
+            <textarea id="practice-input" rows="2" spellcheck="false" autocomplete="off"></textarea>
+            <pre id="practice-output" role="status" aria-live="polite" hidden></pre>
+          </section>
         </main>
       </div>
       <!-- Hidden legacy hooks kept so keyboard/test bindings stay clean -->

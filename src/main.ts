@@ -110,6 +110,7 @@ function loadProgress(): ProgressState {
 let progress: ProgressState = loadProgress();
 let missionDrafts: Record<string, string> = {};
 const firstQuizScores = new Map<string, number>();
+const usedQuizHints = new Map<string, number[]>();
 const quizSubmissions = new Map<string, { code: string; result: MissionEvaluation }>();
 let activeMission: MissionDef | null = null;
 let booted = false;
@@ -451,7 +452,8 @@ const inspector = new Inspector(
       loadMission(activeMission.step, true);
       showToast(t('mission.ui.resetDone'), 1800);
     },
-    onAssistMission: () => applyMissionAssist(),
+    onAssistMission: slot => applyMissionAssist(slot),
+    usedQuizHints: id => usedQuizHints.get(id) ?? [],
     onToggleUnlockAll: () => toggleTeacherUnlock(),
     onDismissTutorial: () => {
       progress.tutorialDone = true;
@@ -567,6 +569,7 @@ function resetProgress(): void {
   progress = emptyProgress();
   missionDrafts = {};
   firstQuizScores.clear();
+  usedQuizHints.clear();
   quizSubmissions.clear();
   flight.last = null;
   flight.pending = null;
@@ -729,7 +732,7 @@ function titleFor(): string {
 const MUTE_DIRECTIVE = /^\s*(#|\/\/)\s*@glider\b[^\n]*\bmute\b/im;
 let labelCache = new Map<DnaModule, ReturnType<LabelText>>();
 
-function applyMissionAssist(): void {
+function applyMissionAssist(slot?: number): void {
   if (state.route !== 'academy' || !activeMission || flight.mode !== 'workbench') return;
   const m = activeMission;
   const used = progress.missionAssistsUsed[m.id] ?? 0;
@@ -739,11 +742,16 @@ function applyMissionAssist(): void {
   }
   const currentCode = inspector.code;
   if (currentCode === m.solutionCode) return;
-  const stepIdx = Math.min(Math.max(used, m.rescueSteps.lastIndexOf(currentCode) + 1), m.rescueSteps.length - 1);
-  const nextCode = m.lineRepairs ? nextLineRepair(m, currentCode) : m.rescueSteps[stepIdx];
+  const usedSlots = usedQuizHints.get(m.id) ?? [];
+  const stepIdx = m.lineRepairs ? slot ?? m.lineRepairs.findIndex((_, i) =>
+    !usedSlots.includes(i) && nextLineRepair(m, currentCode, i) !== undefined) :
+    Math.min(Math.max(used, m.rescueSteps.lastIndexOf(currentCode) + 1), m.rescueSteps.length - 1);
+  if (stepIdx < 0 || stepIdx >= MAX_MISSION_ASSISTS || usedSlots.includes(stepIdx)) return;
+  const nextCode = m.lineRepairs ? nextLineRepair(m, currentCode, stepIdx) : m.rescueSteps[stepIdx];
   if (nextCode === undefined || nextCode === currentCode) return;
   const nextUsed = used + 1;
   progress.missionAssistsUsed[m.id] = nextUsed;
+  if (m.lineRepairs) usedQuizHints.set(m.id, [...usedSlots, stepIdx]);
   missionDrafts[m.id] = nextCode;
   inspector.setCode(nextCode, m.language);
   rebuild(nextCode, true, true);
@@ -846,6 +854,7 @@ function loadMission(step: number, resetToStarter = false): void {
   syncRouteTabs();
   if (resetToStarter) {
     delete missionDrafts[m.id];
+    usedQuizHints.delete(m.id);
     quizSubmissions.delete(m.id);
     delete progress.missionAssistsUsed[m.id];
   }
@@ -1749,7 +1758,7 @@ function setupWalkthrough(): void {
   screen: () => state.screen,
   setScreen,
   route: () => state.route,
-  mission: () => activeMission,
+  mission: () => activeMission?.quizKind ? { id: activeMission.id, step: activeMission.step, quizKind: activeMission.quizKind } : activeMission,
   progress: () => progress,
   setRoute,
   loadMission,

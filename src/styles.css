@@ -1611,6 +1611,15 @@ body[data-theme='monument'] .ac-realm-pill span { color: var(--realm-a, var(--ac
 }
 .compact-workspace { display: none; }
 .school-sample { display: grid; gap: 5px; font-size: 12px; margin-block: 7px; }
+.school-sample button { justify-self: start; }
+.quiz-hints, .console-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.quiz-hints button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.quiz-hints .ac-quota { margin-left: auto; }
+.python-console { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--studio-panel); max-height: 36%; overflow: auto; }
+.console-actions { margin-bottom: 5px; font-size: 12px; font-weight: 600; }
+.python-console textarea, .python-console pre { box-sizing: border-box; width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--code-bg); font: 13px/1.4 var(--mono); }
+.python-console textarea { resize: vertical; min-height: 36px; }
+.python-console pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 body[data-mode='classroom'][data-route='academy'] :is(#seal, #dim-strip, #ide-sidebar .ide-sec-head, #chips, #grade-note, #fix-tray, #widget-diff) { display: none; }
 body[data-mode='classroom'][data-route='academy'] .ac-brief-head { flex-wrap: wrap; }
 body[data-mode='classroom'][data-route='academy'] .ac-brief-head b { white-space: normal; }
